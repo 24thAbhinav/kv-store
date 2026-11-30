@@ -197,3 +197,63 @@ func TestDelMissingWritesNothing(t *testing.T) {
 		t.Errorf("log has %d entries, want 0", len(entries))
 	}
 }
+
+func TestSetExModesPreserveUpdatedSemantics(t *testing.T) {
+	store := newStore(t)
+
+	updated, err := store.SetEx([]byte("name"), []byte("first"), ModeInsert)
+	if err != nil {
+		t.Fatalf("SetEx() insert returned error: %v", err)
+	}
+	if updated {
+		t.Error("SetEx() insert updated = true, want false")
+	}
+
+	updated, err = store.SetEx([]byte("name"), []byte("second"), ModeInsert)
+	if err != nil {
+		t.Fatalf("SetEx() duplicate insert returned error: %v", err)
+	}
+	if updated {
+		t.Error("SetEx() rejected insert updated = true, want false")
+	}
+
+	updated, err = store.SetEx([]byte("name"), []byte("second"), ModeUpdate)
+	if err != nil {
+		t.Fatalf("SetEx() update returned error: %v", err)
+	}
+	if !updated {
+		t.Error("SetEx() update updated = false, want true")
+	}
+
+	updated, err = store.SetEx([]byte("missing"), []byte("value"), ModeUpdate)
+	if err != nil {
+		t.Fatalf("SetEx() missing update returned error: %v", err)
+	}
+	if updated {
+		t.Error("SetEx() missing update updated = true, want false")
+	}
+
+	updated, err = store.SetEx([]byte("new"), []byte("value"), ModeUpsert)
+	if err != nil {
+		t.Fatalf("SetEx() upsert insert returned error: %v", err)
+	}
+	if updated {
+		t.Error("SetEx() upsert insert updated = true, want false")
+	}
+
+	updated, err = store.SetEx([]byte("new"), []byte("updated"), ModeUpsert)
+	if err != nil {
+		t.Fatalf("SetEx() upsert update returned error: %v", err)
+	}
+	if !updated {
+		t.Error("SetEx() upsert update updated = false, want true")
+	}
+}
+
+func TestSetExRejectsInvalidMode(t *testing.T) {
+	store := newStore(t)
+
+	if _, err := store.SetEx([]byte("name"), []byte("value"), UpdateMode(99)); err == nil {
+		t.Fatal("SetEx() returned nil error for invalid mode")
+	}
+}

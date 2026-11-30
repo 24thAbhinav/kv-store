@@ -41,8 +41,34 @@ func (kv *KV) Get(key []byte) (val []byte, ok bool, err error) {
 	return value, true, nil
 }
 
-func (kv *KV) Set(key []byte, val []byte) (updated bool, err error) {
-	_, updated = kv.mem[string(key)]
+type UpdateMode int
+
+const (
+	ModeUpsert UpdateMode = 0 // insert or update
+	ModeInsert UpdateMode = 1 // insert new
+	ModeUpdate UpdateMode = 2 // update existing
+)
+
+// SetEx writes val according to mode and returns whether an existing value was
+// replaced. A rejected mode operation returns false, nil and writes nothing.
+func (kv *KV) SetEx(key []byte, val []byte, mode UpdateMode) (bool, error) {
+	_, exists := kv.mem[string(key)]
+	switch mode {
+	case ModeInsert:
+		if exists {
+			return false, nil
+		}
+	case ModeUpdate:
+		if !exists {
+			return false, nil
+		}
+	case ModeUpsert:
+
+	default:
+		return false, errors.New("invalid update mode")
+
+	}
+
 	ent := &wal.Entry{
 		Key: key,
 		Val: val,
@@ -54,7 +80,13 @@ func (kv *KV) Set(key []byte, val []byte) (updated bool, err error) {
 
 	kv.mem[string(key)] = val
 
-	return updated, nil
+	return exists, nil
+}
+
+// Set preserves the original upsert API and returns whether an existing value
+// was replaced.
+func (kv *KV) Set(key []byte, val []byte) (updated bool, err error) {
+	return kv.SetEx(key, val, ModeUpsert)
 }
 
 func (kv *KV) Del(key []byte) (deleted bool, err error) {
