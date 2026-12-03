@@ -1,125 +1,14 @@
-package kv
+package exec
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"kvstore/internal/cells"
+	"kvstore/internal/db"
+	"kvstore/internal/kv"
 	"kvstore/internal/parser"
 )
-
-type DB struct {
-	KV     KV
-	tables map[string]cells.Schema
-}
-
-func (db *DB) Open() error {
-	db.tables = make(map[string]cells.Schema)
-	return db.KV.Open()
-}
-func (db *DB) Close() error { return db.KV.Close() }
-
-func validateRow(schema *cells.Schema, row cells.Row) error {
-	if schema == nil {
-		return errors.New("nil schema")
-	}
-	if len(row) != len(schema.Cols) {
-		return errors.New("invalid row length")
-	}
-	return nil
-}
-
-// retriving the schema for cache
-func (db *DB) GetSchema(table string) (cells.Schema, error) {
-	if db.tables == nil {
-		db.tables = make(map[string]cells.Schema)
-	}
-
-	schema, ok := db.tables[table]
-	if ok {
-		return schema, nil
-	}
-
-	val, ok, err := db.KV.Get([]byte("@schema_" + table))
-	if errors.Is(err, ErrKeyNotFound) {
-		return cells.Schema{}, errors.New("table is not found")
-	}
-	if err != nil {
-		return cells.Schema{}, err
-	}
-	if !ok {
-		return cells.Schema{}, errors.New("table is not found")
-	}
-
-	if err := json.Unmarshal(val, &schema); err != nil {
-		return cells.Schema{}, err
-	}
-
-	db.tables[table] = schema
-	return schema, nil
-}
-
-func (db *DB) Select(schema *cells.Schema, row cells.Row) (ok bool, err error) {
-	if err := validateRow(schema, row); err != nil {
-		return false, err
-	}
-
-	key := row.EncodeKey(schema)
-
-	value, success, err := db.KV.Get(key)
-	if errors.Is(err, ErrKeyNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-
-	if !success {
-		return false, nil
-	}
-
-	if err := row.DecodeVal(schema, value); err != nil {
-		return false, err
-	}
-
-	return true, nil
-}
-
-func (db *DB) Insert(schema *cells.Schema, row cells.Row) (updated bool, err error) {
-	if err := validateRow(schema, row); err != nil {
-		return false, err
-	}
-	key := row.EncodeKey(schema)
-	val := row.EncodeVal(schema)
-	return db.KV.SetEx(key, val, ModeInsert)
-}
-
-func (db *DB) Upsert(schema *cells.Schema, row cells.Row) (updated bool, err error) {
-	if err := validateRow(schema, row); err != nil {
-		return false, err
-	}
-	key := row.EncodeKey(schema)
-	val := row.EncodeVal(schema)
-	return db.KV.SetEx(key, val, ModeUpsert)
-}
-
-func (db *DB) Update(schema *cells.Schema, row cells.Row) (updated bool, err error) {
-	if err := validateRow(schema, row); err != nil {
-		return false, err
-	}
-	key := row.EncodeKey(schema)
-	val := row.EncodeVal(schema)
-	return db.KV.SetEx(key, val, ModeUpdate)
-}
-
-func (db *DB) Delete(schema *cells.Schema, row cells.Row) (deleted bool, err error) {
-	if err := validateRow(schema, row); err != nil {
-		return false, err
-	}
-	key := row.EncodeKey(schema)
-
-	return db.KV.Del(key)
-}
 
 type SQLResult struct {
 	Updated int
@@ -164,23 +53,23 @@ type SQLResult struct {
 //	↓
 //
 // DB CRUD: performs the actual operation using the KV store
-func (db *DB) ExecStmt(stmt interface{}) (r SQLResult, err error) {
+func ExecStmt(d *db.DB, stmt interface{}) (r SQLResult, err error) {
 	switch ptr := stmt.(type) {
 	case *parser.StmtCreateTable:
-		err = db.execCreateTable(ptr)
+		err = execCreateTable(d, ptr)
 
 	case *parser.StmtSelect:
 		r.Header = ptr.Cols
-		r.Values, err = db.execSelect(ptr)
+		r.Values, err = execSelect(d, ptr)
 
 	case *parser.StmtInsert:
-		r.Updated, err = db.execInsert(ptr)
+		r.Updated, err = execInsert(d, ptr)
 
 	case *parser.StmtUpdate:
-		r.Updated, err = db.execUpdate(ptr)
+		r.Updated, err = execUpdate(d, ptr)
 
 	case *parser.StmtDelete:
-		r.Updated, err = db.execDelete(ptr)
+		r.Updated, err = execDelete(d, ptr)
 
 	default:
 		panic("unreachable")
@@ -215,7 +104,7 @@ func (db *DB) ExecStmt(stmt interface{}) (r SQLResult, err error) {
 //     PKey: []int{0},
 // }
 
-func (db *DB) execCreateTable(stmt *parser.StmtCreateTable) (err error) {
+func execCreateTable(d *db.DB, stmt *parser.StmtCreateTable) (err error) {
 	pkeyIndex, err := lookupColumns(stmt.Cols, stmt.Pkey)
 	if err != nil {
 		return err
@@ -235,16 +124,16 @@ func (db *DB) execCreateTable(stmt *parser.StmtCreateTable) (err error) {
 
 	key := []byte("@schema_" + stmt.Table)
 
-	_, err = db.KV.SetEx(key, jsonEncoding, ModeInsert)
+	_, err = d.KV.SetEx(key, jsonEncoding, kv.ModeInsert)
 
 	if err != nil {
 		return err
 	}
 
-	if db.tables == nil {
-		db.tables = make(map[string]cells.Schema)
+	if d.Tables == nil {
+		d.Tables = make(map[string]cells.Schema)
 	}
-	db.tables[stmt.Table] = schema
+	d.Tables[stmt.Table] = schema
 
 	return nil
 }
@@ -328,8 +217,8 @@ func subsetRow(row cells.Row, indices []int) cells.Row {
 	return subset
 }
 
-func (db *DB) execSelect(stmt *parser.StmtSelect) ([]cells.Row, error) {
-	schema, err := db.GetSchema(stmt.Table)
+func execSelect(d *db.DB, stmt *parser.StmtSelect) ([]cells.Row, error) {
+	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +233,7 @@ func (db *DB) execSelect(stmt *parser.StmtSelect) ([]cells.Row, error) {
 		return nil, err
 	}
 
-	found, err := db.Select(&schema, row)
+	found, err := d.Select(&schema, row)
 	if err != nil {
 		return nil, err
 	}
@@ -355,8 +244,8 @@ func (db *DB) execSelect(stmt *parser.StmtSelect) ([]cells.Row, error) {
 	return []cells.Row{subsetRow(row, indices)}, nil
 }
 
-func (db *DB) execInsert(stmt *parser.StmtInsert) (count int, err error) {
-	schema, err := db.GetSchema(stmt.Table)
+func execInsert(d *db.DB, stmt *parser.StmtInsert) (count int, err error) {
+	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
 		return 0, err
 	}
@@ -369,20 +258,20 @@ func (db *DB) execInsert(stmt *parser.StmtInsert) (count int, err error) {
 	for _, index := range schema.PKey {
 		keyRow[index] = row[index]
 	}
-	if found, err := db.Select(&schema, keyRow); err != nil {
+	if found, err := d.Select(&schema, keyRow); err != nil {
 		return 0, err
 	} else if found {
 		return 0, nil
 	}
 
-	if _, err := db.Insert(&schema, row); err != nil {
+	if _, err := d.Insert(&schema, row); err != nil {
 		return 0, err
 	}
 	return 1, nil
 }
 
-func (db *DB) execUpdate(stmt *parser.StmtUpdate) (count int, err error) {
-	schema, err := db.GetSchema(stmt.Table)
+func execUpdate(d *db.DB, stmt *parser.StmtUpdate) (count int, err error) {
+	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
 		return 0, err
 	}
@@ -403,7 +292,7 @@ func (db *DB) execUpdate(stmt *parser.StmtUpdate) (count int, err error) {
 		updateIndices[index] = indices[0]
 	}
 
-	if found, err := db.Select(&schema, row); err != nil {
+	if found, err := d.Select(&schema, row); err != nil {
 		return 0, err
 	} else if !found {
 		return 0, nil
@@ -413,7 +302,7 @@ func (db *DB) execUpdate(stmt *parser.StmtUpdate) (count int, err error) {
 		row[updateIndices[index]] = value.Value
 	}
 
-	updated, err := db.Update(&schema, row)
+	updated, err := d.Update(&schema, row)
 	if err != nil {
 		return 0, err
 	}
@@ -423,8 +312,8 @@ func (db *DB) execUpdate(stmt *parser.StmtUpdate) (count int, err error) {
 	return 0, nil
 }
 
-func (db *DB) execDelete(stmt *parser.StmtDelete) (count int, err error) {
-	schema, err := db.GetSchema(stmt.Table)
+func execDelete(d *db.DB, stmt *parser.StmtDelete) (count int, err error) {
+	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
 		return 0, err
 	}
@@ -433,7 +322,7 @@ func (db *DB) execDelete(stmt *parser.StmtDelete) (count int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	found, err := db.Select(&schema, row)
+	found, err := d.Select(&schema, row)
 	if err != nil {
 		return 0, err
 	}
@@ -441,7 +330,7 @@ func (db *DB) execDelete(stmt *parser.StmtDelete) (count int, err error) {
 		return 0, nil
 	}
 
-	deleted, err := db.Delete(&schema, row)
+	deleted, err := d.Delete(&schema, row)
 	if err != nil {
 		return 0, err
 	}
