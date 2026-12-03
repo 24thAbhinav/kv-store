@@ -1,15 +1,27 @@
 # KV Store
 
 A small key-value store I'm building to learn how storage engines work, mostly
-following the Bitcask paper. So far it's an in-memory map plus the entry
-encoding. The append-only log comes next.
+following the Bitcask paper. It currently has an in-memory map, an append-only
+WAL, typed rows, and a small SQL parser/executor.
 
 ## Layout
 
 - `cmd/kvstore` — entry point; runs a quick set/get/del so there's something to run
-- `internal/kv` — the store itself: `Open`, `Get`, `Set`, `Del` over a map
-- `internal/wal` — `Entry` and its on-disk encoding
+- `internal/kv` — the low-level key-value store: `Open`, `Get`, `Set`, `Del`
+- `internal/wal` — append-only log entries and their on-disk encoding
 - `internal/cells` — typed cells plus schema-aware row key/value encoding
+- `internal/db` — schema catalog and typed row CRUD backed by `internal/kv`
+- `internal/parser` — SQL parser producing statement ASTs (`StmtSelect`, `StmtCreateTable`, etc.)
+- `internal/exec` — executes parsed statement ASTs against `internal/db` via `ExecStmt`
+
+## SQL pipeline
+
+Queries follow this route:
+
+```text
+SQL string -> parser (NewParser / parseStmt) -> AST -> exec.ExecStmt(d, stmt) -> db.DB -> kv.KV
+```
+
 
 ## Entry format
 
@@ -35,24 +47,14 @@ Cell types are encoded as `1` for `int64` and `2` for strings. String lengths
 are little-endian `uint32` values. A row encodes its table name and primary-key
 cells as the key, while non-primary-key cells are encoded as the value.
 
-## Run
-
-```
-go run ./cmd/kvstore
-```
-
-## Test
-
-```
-go test ./...
-```
 
 ## Roadmap
 
-- [x] in-memory store
-- [x] entry encoding and decoding
-- [ ] append-only log: append entries to a file, replay them on open
-- [ ] key -> offset index so reads don't scan the whole log
-- [ ] compaction so the log doesn't grow forever
-- [ ] hint files
-- [ ] checksums and torn-write handling
+- [x] **Log-based KV** — serialization, append-only WAL, and fsync
+- [x] **Tables** — datatypes, schemas, update modes, and CRUD
+- [x] **Simple SQL** — tokenizer, parser, ASTs, and statement execution
+- [ ] **Range queries** — sorting, iterators, and range scans
+- [ ] **Advanced SQL** — expressions, precedence, filtering, and SQL ranges
+- [ ] **LSM-tree storage** — SSTables, atomic updates, merging, and levels
+- [ ] **Indexing** — secondary indexes and faster lookups
+- [ ] **Concurrency** — safe concurrent reads and writes
