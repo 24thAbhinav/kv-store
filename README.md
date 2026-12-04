@@ -1,6 +1,6 @@
 # KV Store
 
-A small key-value store I'm building to learn how storage engines work, mostly
+A small disk based key-value store I'm building to learn how LSM based storage engines work, mostly
 following the Bitcask paper. It currently has an in-memory map, an append-only
 WAL, typed rows, and a small SQL parser/executor.
 
