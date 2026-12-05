@@ -7,6 +7,8 @@ import (
 	"kvstore/internal/kv"
 )
 
+type ExprOp uint8
+
 type DB struct {
 	KV     kv.KV
 	Tables map[string]cells.Schema

@@ -48,11 +48,7 @@ type SQLResult struct {
 //
 //	↓
 //
-// execXXX: converts AST data into schema-compatible rows
-//
-//	↓
-//
-// DB CRUD: performs the actual operation using the KV store
+// execXXX: converts AST data into schema-compatible rows and performs  the actual operation using the KV store
 func ExecStmt(d *db.DB, stmt interface{}) (r SQLResult, err error) {
 	switch ptr := stmt.(type) {
 	case *parser.StmtCreateTable:

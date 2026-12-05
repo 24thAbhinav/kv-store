@@ -1,20 +1,24 @@
 package kv
 
 import (
+	"bytes"
 	"errors"
 	"kvstore/internal/wal"
+	"slices"
 )
 
 var ErrKeyNotFound = errors.New("key not found")
 
 type KV struct {
-	log wal.Log
-	mem map[string][]byte
+	log  wal.Log
+	keys [][]byte
+	vals [][]byte
 }
 
 func (kv *KV) Open() error {
-	kv.mem = map[string][]byte{}
 
+	kv.keys = make([][]byte, 0)
+	kv.vals = make([][]byte, 0)
 	kv.log = wal.Log{FileName: "store.wal"}
 
 	if err := kv.log.Open(); err != nil {
@@ -32,13 +36,18 @@ func (kv *KV) Close() error {
 }
 
 func (kv *KV) Get(key []byte) (val []byte, ok bool, err error) {
-	value, success := kv.mem[string(key)]
 
-	if !success {
+	idx, found := slices.BinarySearchFunc(
+		kv.keys,
+		key,
+		bytes.Compare,
+	)
+
+	if !found {
 		return nil, false, ErrKeyNotFound
 	}
 
-	return value, true, nil
+	return kv.vals[idx], true, nil
 }
 
 type UpdateMode int
@@ -52,7 +61,12 @@ const (
 // SetEx writes val according to mode and returns whether an existing value was
 // replaced. A rejected mode operation returns false, nil and writes nothing.
 func (kv *KV) SetEx(key []byte, val []byte, mode UpdateMode) (bool, error) {
-	_, exists := kv.mem[string(key)]
+	// _, exists := kv.mem[string(key)]
+	idx, exists := slices.BinarySearchFunc(
+		kv.keys,
+		key,
+		bytes.Compare,
+	)
 	switch mode {
 	case ModeInsert:
 		if exists {
@@ -78,7 +92,12 @@ func (kv *KV) SetEx(key []byte, val []byte, mode UpdateMode) (bool, error) {
 		return false, err
 	}
 
-	kv.mem[string(key)] = val
+	if exists {
+		kv.vals[idx] = val
+	} else {
+		kv.keys = slices.Insert(kv.keys, idx, key)
+		kv.vals = slices.Insert(kv.vals, idx, val)
+	}
 
 	return exists, nil
 }
@@ -90,8 +109,12 @@ func (kv *KV) Set(key []byte, val []byte) (updated bool, err error) {
 }
 
 func (kv *KV) Del(key []byte) (deleted bool, err error) {
-	_, deleted = kv.mem[string(key)]
-	if !deleted {
+	idx, exists := slices.BinarySearchFunc(
+		kv.keys,
+		key,
+		bytes.Compare,
+	)
+	if !exists {
 		return false, nil
 	}
 
@@ -103,7 +126,9 @@ func (kv *KV) Del(key []byte) (deleted bool, err error) {
 	if err := kv.log.Write(&entry); err != nil {
 		return false, err
 	}
-	delete(kv.mem, string(key))
+	kv.keys = slices.Delete(kv.keys, idx, idx+1)
+	kv.vals = slices.Delete(kv.vals, idx, idx+1)
 
-	return deleted, nil
+	return true, nil
+
 }

@@ -7,10 +7,10 @@ import (
 
 func TestCellEncodeDecodeI64(t *testing.T) {
 	original := Cell{Type: TypeI64, I64: -42}
-	encoded := original.Encode([]byte("prefix"))
+	encoded := original.EncodeVal([]byte("prefix"))
 
 	var decoded Cell
-	rest, err := decoded.Decode(encoded[len("prefix"):])
+	rest, err := decoded.DecodeVal(encoded[len("prefix"):])
 	if err != nil {
 		t.Fatalf("Decode() returned error: %v", err)
 	}
@@ -24,10 +24,10 @@ func TestCellEncodeDecodeI64(t *testing.T) {
 
 func TestCellEncodeDecodeString(t *testing.T) {
 	original := Cell{Type: TypeStr, Str: []byte("hello")}
-	encoded := original.Encode(nil)
+	encoded := original.EncodeVal(nil)
 
 	var decoded Cell
-	rest, err := decoded.Decode(append(encoded, 0xff))
+	rest, err := decoded.DecodeVal(append(encoded, 0xff))
 	if err != nil {
 		t.Fatalf("Decode() returned error: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestCellDecodeErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var cell Cell
-			if _, err := cell.Decode(tt.data); err == nil {
+			if _, err := cell.DecodeVal(tt.data); err == nil {
 				t.Fatal("Decode() returned nil error")
 			}
 		})

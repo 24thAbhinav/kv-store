@@ -1,7 +1,6 @@
 package cells
 
 import (
-	"bytes"
 	"errors"
 	"slices"
 )
@@ -17,25 +16,46 @@ type Schema struct {
 	PKey  []int
 }
 
+var ErrOutOfRange = errors.New("out of range")
+
+// these methods are for rowwise operations which use help of cell operations in cell.go
 type Row []Cell
 
 func (schema *Schema) NewRow() Row {
 	return make(Row, len(schema.Cols))
 }
 
-// tablename\0 [pk1 bytes] [pk2  bytes]
+// table_name | 0x00 | type | encoded_country | type | encoded_city | type | encoded_user_id
 func (row Row) EncodeKey(schema *Schema) (key []byte) {
 	key = append([]byte(schema.Table), 0x00)
 	for _, colIndex := range schema.PKey {
-		key = row[colIndex].Encode(key)
+		cell := row[colIndex]
+		key = append(key, byte(cell.Type))
+		key = cell.EncodeKey(key)
 	}
+
+	return append(key, 0x00)
+}
+
+func EncodeKeyPrefix(schema *Schema, prefix []Cell, positive bool) []byte {
+	key := append([]byte(schema.Table), 0x00)
+
+	for _, cell := range prefix {
+		key = append(key, byte(cell.Type))
+		key = cell.EncodeKey(key)
+	}
+
+	if positive {
+		key = append(key, 0xff)
+	}
+
 	return key
 }
 
 func (row Row) EncodeVal(schema *Schema) (val []byte) {
 	for colIndex := 0; colIndex < len(schema.Cols); colIndex++ {
 		if !slices.Contains(schema.PKey, colIndex) {
-			val = row[colIndex].Encode(val)
+			val = row[colIndex].EncodeVal(val)
 		}
 	}
 	return val
@@ -48,7 +68,7 @@ func (row Row) DecodeVal(schema *Schema, val []byte) (err error) {
 			continue
 		}
 
-		data, err = row[colIndex].Decode(data)
+		data, err = row[colIndex].DecodeVal(data)
 		if err != nil {
 			return err
 		}
@@ -60,27 +80,35 @@ func (row Row) DecodeVal(schema *Schema, val []byte) (err error) {
 
 	return nil
 }
-
 func (row Row) DecodeKey(schema *Schema, key []byte) (err error) {
-	prefix := append([]byte(schema.Table), 0x00)
 
-	if !bytes.HasPrefix(key, prefix) {
-		return errors.New("invalid table prefix")
+	if len(key) < len(schema.Table)+1 {
+		return ErrOutOfRange
+	}
+
+	prefix := schema.Table + "\x00"
+	if len(key) < len(prefix) || string(key[:len(prefix)]) != prefix {
+		return ErrOutOfRange
 	}
 
 	data := key[len(prefix):]
 
 	for _, colIndex := range schema.PKey {
-		var rest []byte
-		rest, err = row[colIndex].Decode(data)
+
+		if len(data) < 1 {
+			return errors.New("missing cell type in key")
+		}
+		row[colIndex].Type = CellType(data[0])
+		data = data[1:]
+		data, err = row[colIndex].DecodeKey(data)
 		if err != nil {
 			return err
 		}
-		data = rest
 	}
 
-	if len(data) != 0 {
-		return errors.New("unexpected trailing bytes in key")
+	if len(data) != 1 || data[0] != 0x00 {
+		return errors.New("invalid key terminator")
+
 	}
 
 	return nil

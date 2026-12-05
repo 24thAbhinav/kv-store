@@ -26,15 +26,18 @@ func TestRowEncodeKeyAndValue(t *testing.T) {
 	wantKey = append(wantKey, []byte("users\x00")...)
 	id := Cell{Type: TypeI64, I64: 7}
 	tenant := Cell{Type: TypeStr, Str: []byte("acme")}
-	wantKey = id.Encode(wantKey)
-	wantKey = tenant.Encode(wantKey)
+	wantKey = append(wantKey, byte(id.Type))
+	wantKey = id.EncodeKey(wantKey)
+	wantKey = append(wantKey, byte(tenant.Type))
+	wantKey = tenant.EncodeKey(wantKey)
+	wantKey = append(wantKey, 0x00)
 	if !bytes.Equal(key, wantKey) {
 		t.Errorf("key = %v, want %v", key, wantKey)
 	}
 
 	value := row.EncodeVal(&schema)
 	name := Cell{Type: TypeStr, Str: []byte("Ada")}
-	wantValue := name.Encode(nil)
+	wantValue := name.EncodeVal(nil)
 	if !bytes.Equal(value, wantValue) {
 		t.Errorf("value = %v, want %v", value, wantValue)
 	}
@@ -141,7 +144,7 @@ func TestRowDecodeValRejectsTrailingData(t *testing.T) {
 		PKey: []int{},
 	}
 	row := schema.NewRow()
-	data := append((&Cell{Type: TypeI64, I64: 7}).Encode(nil), 0xff)
+	data := append((&Cell{Type: TypeI64, I64: 7}).EncodeVal(nil), 0xff)
 
 	if err := row.DecodeVal(&schema, data); err == nil {
 		t.Fatal("DecodeVal() returned nil error for trailing data")
