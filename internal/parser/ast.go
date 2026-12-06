@@ -21,10 +21,11 @@ import "kvstore/internal/cells"
 type StmtSelect struct {
 	// Table is the table being queried.
 	Table string
-	// Cols contains the columns returned by SELECT, in result order.
-	Cols []string
+	// Cols contains the columns returned by SELECT, in result order. of interface because right side can be an expression not just column
+	Cols []interface{} // ExprUnOp | ExprBinOp | string | *Cell
 	// Keys contains the WHERE conditions used to identify the row.
-	Keys []NamedCell
+	// Keys []NamedCell
+	Cond interface{}
 }
 
 // Represents one WHERE condition.
@@ -90,8 +91,23 @@ type StmtInsert struct {
 //	}
 type StmtUpdate struct {
 	Table string
-	Keys  []NamedCell
-	Value []NamedCell
+	// Keys  []NamedCell
+	Cond  interface{}
+	Value []ExprAssign
+}
+
+// this is done because now we have expressions on right side of =
+// For:
+// UPDATE users SET a = a - b;
+// It represents:
+//
+//	ExprAssign {
+//	    column: "a",
+//	    expr:   ExprBinOp(SUB, "a", "b")
+//	}
+type ExprAssign struct {
+	Column string
+	Expr   interface{}
 }
 
 // Example SQL:
@@ -105,5 +121,5 @@ type StmtUpdate struct {
 //	}
 type StmtDelete struct {
 	Table string
-	Keys  []NamedCell
+	Cond  interface{}
 }

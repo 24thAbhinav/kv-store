@@ -55,7 +55,7 @@ func ExecStmt(d *db.DB, stmt interface{}) (r SQLResult, err error) {
 		err = execCreateTable(d, ptr)
 
 	case *parser.StmtSelect:
-		r.Header = ptr.Cols
+		r.Header = makeHeaders(ptr.Cols)
 		r.Values, err = execSelect(d, ptr)
 
 	case *parser.StmtInsert:
@@ -72,6 +72,20 @@ func ExecStmt(d *db.DB, stmt interface{}) (r SQLResult, err error) {
 	}
 
 	return
+}
+
+func makeHeaders(cols []interface{}) []string {
+	headers := make([]string, len(cols))
+
+	for i, col := range cols {
+		if name, ok := col.(string); ok {
+			headers[i] = name
+		} else {
+			headers[i] = fmt.Sprintf("column%d", i+1)
+		}
+	}
+
+	return headers
 }
 
 // type Schema struct {
@@ -163,6 +177,57 @@ func isPrimaryKey(schema *cells.Schema, index int) bool {
 	return false
 }
 
+func matchPKey(schema *cells.Schema, cond interface{}) (cells.Row, error) {
+	if keys, ok := MatchAllEq(cond, nil); ok {
+		return makePKey(schema, keys)
+	}
+
+	return nil, errors.New("unimplemented WHERE")
+}
+
+func MatchAllEq(cond interface{}, out []parser.NamedCell) ([]parser.NamedCell, bool) {
+	switch expr := cond.(type) {
+
+	case *parser.ExprBinOp:
+		switch expr.Op {
+
+		case db.OP_AND:
+			var ok bool
+
+			// Extract conditions from the left side.
+			out, ok = MatchAllEq(expr.Left, out)
+			if !ok {
+				return nil, false
+			}
+
+			// Extract conditions from the right side.
+			return MatchAllEq(expr.Right, out)
+
+		case db.OP_EQ:
+			// Left side must be a column name.
+			column, ok := expr.Left.(string)
+			if !ok {
+				return nil, false
+			}
+
+			// Right side must be a constant cell.
+			value, ok := expr.Right.(*cells.Cell)
+			if !ok {
+				return nil, false
+			}
+
+			out = append(out, parser.NamedCell{
+				Column: column,
+				Value:  *value,
+			})
+
+			return out, true
+		}
+	}
+
+	return nil, false
+}
+
 // makePKey builds a row from the primary-key conditions in WHERE.
 // Example: WHERE id = 7 -> row with id set to 7
 func makePKey(schema *cells.Schema, keys []parser.NamedCell) (cells.Row, error) {
@@ -213,31 +278,35 @@ func subsetRow(row cells.Row, indices []int) cells.Row {
 	return subset
 }
 
+// SELECT id, age + 5 FROM users WHERE id = 1;
 func execSelect(d *db.DB, stmt *parser.StmtSelect) ([]cells.Row, error) {
 	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
 		return nil, err
 	}
 
-	indices, err := lookupColumns(schema.Cols, stmt.Cols)
+	iter, err := execCond(d, &schema, stmt.Cond)
 	if err != nil {
 		return nil, err
 	}
 
-	row, err := makePKey(&schema, stmt.Keys)
-	if err != nil {
-		return nil, err
+	var output []cells.Row
+	for iter.Valid() {
+		row := iter.Row()
+		result := make(cells.Row, len(stmt.Cols))
+		for i, expr := range stmt.Cols {
+			value, evalErr := parser.EvalExpr(&schema, row, expr)
+			if evalErr != nil {
+				return nil, evalErr
+			}
+			result[i] = *value
+		}
+		output = append(output, result)
+		if err := iter.Next(); err != nil {
+			return nil, err
+		}
 	}
-
-	found, err := d.Select(&schema, row)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, nil
-	}
-
-	return []cells.Row{subsetRow(row, indices)}, nil
+	return output, nil
 }
 
 func execInsert(d *db.DB, stmt *parser.StmtInsert) (count int, err error) {
@@ -266,46 +335,65 @@ func execInsert(d *db.DB, stmt *parser.StmtInsert) (count int, err error) {
 	return 1, nil
 }
 
+// UPDATE users
+// SET age = age + 1, score = age * 2
+// WHERE id = 1;
 func execUpdate(d *db.DB, stmt *parser.StmtUpdate) (count int, err error) {
 	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
 		return 0, err
 	}
 
-	row, err := makePKey(&schema, stmt.Keys)
+	iter, err := execCond(d, &schema, stmt.Cond)
 	if err != nil {
 		return 0, err
 	}
+	//row = [1, empty, empty, empty]
 	updateIndices := make([]int, len(stmt.Value))
+
 	for index, value := range stmt.Value {
 		indices, err := lookupColumns(schema.Cols, []string{value.Column})
 		if err != nil {
 			return 0, err
 		}
+
 		if isPrimaryKey(&schema, indices[0]) {
 			return 0, fmt.Errorf("cannot update primary key column %q", value.Column)
 		}
+
 		updateIndices[index] = indices[0]
 	}
 
-	if found, err := d.Select(&schema, row); err != nil {
-		return 0, err
-	} else if !found {
-		return 0, nil
-	}
+	for iter.Valid() {
+		row := cloneRow(iter.Row())
+		if err := iter.Next(); err != nil {
+			return count, err
+		}
 
-	for index, value := range stmt.Value {
-		row[updateIndices[index]] = value.Value
-	}
+		// Keep the original row for evaluating all expressions.
+		originalRow := cloneRow(row)
+		newValues := make([]cells.Cell, len(stmt.Value))
+		for index, value := range stmt.Value {
+			result, err := parser.EvalExpr(&schema, originalRow, value.Expr)
+			if err != nil {
+				return count, err
+			}
+			newValues[index] = *result
+		}
 
-	updated, err := d.Update(&schema, row)
-	if err != nil {
-		return 0, err
+		for index := range stmt.Value {
+			row[updateIndices[index]] = newValues[index]
+		}
+
+		updated, err := d.Update(&schema, row)
+		if err != nil {
+			return count, err
+		}
+		if updated {
+			count++
+		}
 	}
-	if updated {
-		return 1, nil
-	}
-	return 0, nil
+	return count, nil
 }
 
 func execDelete(d *db.DB, stmt *parser.StmtDelete) (count int, err error) {
@@ -314,24 +402,27 @@ func execDelete(d *db.DB, stmt *parser.StmtDelete) (count int, err error) {
 		return 0, err
 	}
 
-	row, err := makePKey(&schema, stmt.Keys)
+	iter, err := execCond(d, &schema, stmt.Cond)
 	if err != nil {
 		return 0, err
-	}
-	found, err := d.Select(&schema, row)
-	if err != nil {
-		return 0, err
-	}
-	if !found {
-		return 0, nil
 	}
 
-	deleted, err := d.Delete(&schema, row)
-	if err != nil {
-		return 0, err
+	for iter.Valid() {
+		row := cloneRow(iter.Row())
+		if err := iter.Next(); err != nil {
+			return count, err
+		}
+		deleted, err := d.Delete(&schema, row)
+		if err != nil {
+			return count, err
+		}
+		if deleted {
+			count++
+		}
 	}
-	if deleted {
-		return 1, nil
-	}
-	return 0, nil
+	return count, nil
+}
+
+func cloneRow(row cells.Row) cells.Row {
+	return append(cells.Row(nil), row...)
 }

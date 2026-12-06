@@ -8,6 +8,10 @@ import (
 	"kvstore/internal/db"
 )
 
+type ExprTuple struct {
+	Kids []interface{}
+}
+
 // Unary expression: -a, NOT a
 type ExprUnOp struct {
 	op  db.ExprOp
@@ -16,9 +20,9 @@ type ExprUnOp struct {
 
 // Binary expression: a + b, a = b, a AND b
 type ExprBinOp struct {
-	op    db.ExprOp
-	left  interface{}
-	right interface{}
+	Op    db.ExprOp
+	Left  interface{}
+	Right interface{}
 }
 
 // Entry point for expression parsing.
@@ -143,9 +147,9 @@ func (p *Parser) parseBinop(
 				}
 
 				left = &ExprBinOp{
-					op:    ops[i],
-					left:  left,
-					right: right,
+					Op:    ops[i],
+					Left:  left,
+					Right: right,
 				}
 
 				found = true
@@ -165,16 +169,18 @@ func (p *Parser) parseBinop(
 func (p *Parser) parseAtom() (expr interface{}, err error) {
 	// Handle parentheses.
 	if p.tryPunctuation("(") {
-		expr, err = p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
+		p.pos--
+		return p.parseTuple()
+		// expr, err = p.parseExpr()
+		// if err != nil {
+		// 	return nil, err
+		// }
 
-		if !p.tryPunctuation(")") {
-			return nil, errors.New("expected closing parenthesis")
-		}
+		// if !p.tryPunctuation(")") {
+		// 	return nil, errors.New("expected closing parenthesis")
+		// }
 
-		return expr, nil
+		// return expr, nil
 	}
 
 	// Handle column names.
@@ -192,7 +198,7 @@ func (p *Parser) parseAtom() (expr interface{}, err error) {
 }
 
 // Evaluate an expression against a row.
-func evalExpr(
+func EvalExpr(
 	schema *cells.Schema,
 	row cells.Row,
 	expr interface{},
@@ -222,7 +228,7 @@ func evalExpr(
 
 	case *ExprUnOp:
 		// Evaluate the unary operand first.
-		kid, err := evalExpr(schema, row, e.kid)
+		kid, err := EvalExpr(schema, row, e.kid)
 		if err != nil {
 			return nil, err
 		}
@@ -246,12 +252,12 @@ func evalExpr(
 
 	case *ExprBinOp:
 		// Evaluate both operands.
-		left, err := evalExpr(schema, row, e.left)
+		left, err := EvalExpr(schema, row, e.Left)
 		if err != nil {
 			return nil, err
 		}
 
-		right, err := evalExpr(schema, row, e.right)
+		right, err := EvalExpr(schema, row, e.Right)
 		if err != nil {
 			return nil, err
 		}
@@ -264,7 +270,7 @@ func evalExpr(
 			)
 		}
 
-		switch e.op {
+		switch e.Op {
 		case db.OP_ADD:
 			return &cells.Cell{
 				Type: cells.TypeI64,
@@ -295,7 +301,7 @@ func evalExpr(
 
 		default:
 			return nil, fmt.Errorf(
-				"unsupported binary operator: %v", e.op,
+				"unsupported binary operator: %v", e.Op,
 			)
 		}
 
@@ -303,5 +309,39 @@ func evalExpr(
 		return nil, fmt.Errorf(
 			"unsupported expression type: %T", expr,
 		)
+	}
+}
+func (p *Parser) parseTuple() (expr interface{}, err error) {
+	if !p.tryPunctuation("(") {
+		return nil, errors.New("expect (")
+	}
+
+	first, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+
+	if !p.tryPunctuation(",") {
+		if !p.tryPunctuation(")") {
+			return nil, errors.New("expect )")
+		}
+		return first, nil
+	}
+
+	tuple := &ExprTuple{Kids: []interface{}{first}}
+	for {
+		item, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		tuple.Kids = append(tuple.Kids, item)
+
+		if p.tryPunctuation(",") {
+			continue
+		}
+		if !p.tryPunctuation(")") {
+			return nil, errors.New("expect )")
+		}
+		return tuple, nil
 	}
 }

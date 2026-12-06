@@ -56,11 +56,19 @@ func (p *Parser) parseSelect(out *StmtSelect) error {
 			return errors.New("expect comma")
 		}
 
-		if name, ok := p.tryName(); ok {
-			out.Cols = append(out.Cols, name)
-		} else {
-			return errors.New("expect column")
+		// 		SELECT a * 4 - b, d + c FROM users;
+
+		// can store expression trees:
+		// Cols = [
+		//     ExprBinOp(SUB, ...),
+		//     ExprBinOp(ADD, ...)
+		// ]
+		expr, err := p.parseExpr()
+		if err != nil {
+			return err
 		}
+
+		out.Cols = append(out.Cols, expr)
 	}
 
 	if len(out.Cols) == 0 {
@@ -72,7 +80,10 @@ func (p *Parser) parseSelect(out *StmtSelect) error {
 		return errors.New("expect table name")
 	}
 
-	return p.parseWhere(&out.Keys)
+	var err error
+	out.Cond, err = p.parseWhere()
+
+	return err
 }
 
 // INPUT:  "users (id INT, name STRING, PRIMARY KEY (id))"
@@ -223,8 +234,8 @@ func (p *Parser) parseUpdate(out *StmtUpdate) error {
 	}
 
 	for {
-		var assignment NamedCell
-		if err := p.parseEqual(&assignment); err != nil {
+		var assignment ExprAssign
+		if err := p.parseAssign(&assignment); err != nil {
 			return err
 		}
 		out.Value = append(out.Value, assignment)
@@ -233,8 +244,10 @@ func (p *Parser) parseUpdate(out *StmtUpdate) error {
 			break
 		}
 	}
+	var err error
+	out.Cond, err = p.parseWhere()
 
-	return p.parseWhere(&out.Keys)
+	return err
 }
 
 // INPUT:  "users WHERE id = 1"
@@ -248,5 +261,25 @@ func (p *Parser) parseDelete(out *StmtDelete) error {
 	if out.Table, ok = p.tryName(); !ok {
 		return errors.New("expect table name")
 	}
-	return p.parseWhere(&out.Keys)
+	var err error
+	out.Cond, err = p.parseWhere()
+
+	return err
+}
+
+// sub for parseEqual since now we support expression on right hand side
+func (p *Parser) parseAssign(out *ExprAssign) (err error) {
+	var ok bool
+
+	out.Column, ok = p.tryName()
+	if !ok {
+		return errors.New("expect column")
+	}
+
+	if !p.tryPunctuation("=") {
+		return errors.New("expect =")
+	}
+
+	out.Expr, err = p.parseExpr()
+	return err
 }

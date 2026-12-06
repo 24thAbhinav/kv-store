@@ -30,19 +30,9 @@ type RangeReq struct {
 }
 
 func (db *DB) Range(schema *cells.Schema, req *RangeReq) (*RowIterator, error) {
-	start := cells.EncodeKeyPrefix(
-		schema,
-		req.Start,
-		suffixPositive(req.StartCmp),
-	)
-
-	stop := cells.EncodeKeyPrefix(
-		schema,
-		req.Stop,
-		suffixPositive(req.StopCmp),
-	)
-
 	desc := isDescending(req.StartCmp)
+	start := rangeBoundary(schema, req.Start, suffixPositive(req.StartCmp), desc, true)
+	stop := rangeBoundary(schema, req.Stop, suffixPositive(req.StopCmp), desc, false)
 
 	iter, err := db.KV.Range(start, stop, desc)
 	if err != nil {
@@ -62,6 +52,18 @@ func (db *DB) Range(schema *cells.Schema, req *RangeReq) (*RowIterator, error) {
 	}
 
 	return rowIter, nil
+}
+
+func rangeBoundary(schema *cells.Schema, prefix []cells.Cell, positive, desc, start bool) []byte {
+	if len(prefix) != 0 {
+		return cells.EncodeKeyPrefix(schema, prefix, positive)
+	}
+
+	boundary := append([]byte(schema.Table), 0x00)
+	if (start && desc) || (!start && !desc) {
+		return append(boundary, 0xff)
+	}
+	return boundary
 }
 
 func isDescending(op ExprOp) bool {

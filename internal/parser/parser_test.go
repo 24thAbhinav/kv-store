@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kvstore/internal/cells"
+	"kvstore/internal/db"
 )
 
 func TestSkipSpaces(t *testing.T) {
@@ -44,8 +45,13 @@ func TestParseSelectStatement(t *testing.T) {
 	if len(selectStmt.Cols) != 2 || selectStmt.Cols[0] != "id" || selectStmt.Cols[1] != "name" {
 		t.Errorf("Cols = %v, want [id name]", selectStmt.Cols)
 	}
-	if len(selectStmt.Keys) != 1 || selectStmt.Keys[0].Column != "id" || selectStmt.Keys[0].Value.I64 != 1 {
-		t.Errorf("Keys = %+v, want id = 1", selectStmt.Keys)
+	condition, ok := selectStmt.Cond.(*ExprBinOp)
+	if !ok || condition.Op != db.OP_EQ || condition.Left != "id" {
+		t.Errorf("Cond = %#v, want id = 1", selectStmt.Cond)
+	}
+	value, ok := condition.Right.(*cells.Cell)
+	if !ok || value.I64 != 1 {
+		t.Errorf("condition value = %#v, want 1", condition.Right)
 	}
 }
 
@@ -104,11 +110,17 @@ func TestParseUpdateStatement(t *testing.T) {
 	if len(updateStmt.Value) != 1 || updateStmt.Value[0].Column != "name" {
 		t.Errorf("Value = %+v, want name assignment", updateStmt.Value)
 	}
-	if !bytes.Equal(updateStmt.Value[0].Value.Str, []byte("Grace")) {
-		t.Errorf("updated value = %q, want Grace", updateStmt.Value[0].Value.Str)
+	value, ok := updateStmt.Value[0].Expr.(*cells.Cell)
+	if !ok || !bytes.Equal(value.Str, []byte("Grace")) {
+		t.Errorf("updated value = %#v, want string Grace", updateStmt.Value[0].Expr)
 	}
-	if len(updateStmt.Keys) != 1 || updateStmt.Keys[0].Column != "id" || updateStmt.Keys[0].Value.I64 != 1 {
-		t.Errorf("Keys = %+v, want id = 1", updateStmt.Keys)
+	condition, ok := updateStmt.Cond.(*ExprBinOp)
+	if !ok || condition.Op != db.OP_EQ || condition.Left != "id" {
+		t.Errorf("Cond = %#v, want id = 1", updateStmt.Cond)
+	}
+	value, ok = condition.Right.(*cells.Cell)
+	if !ok || value.I64 != 1 {
+		t.Errorf("condition value = %#v, want 1", condition.Right)
 	}
 }
 
@@ -122,8 +134,59 @@ func TestParseDeleteStatement(t *testing.T) {
 	if deleteStmt.Table != "users" {
 		t.Errorf("Table = %q, want users", deleteStmt.Table)
 	}
-	if len(deleteStmt.Keys) != 1 || deleteStmt.Keys[0].Column != "id" || deleteStmt.Keys[0].Value.I64 != 1 {
-		t.Errorf("Keys = %+v, want id = 1", deleteStmt.Keys)
+	condition, ok := deleteStmt.Cond.(*ExprBinOp)
+	if !ok || condition.Op != db.OP_EQ || condition.Left != "id" {
+		t.Errorf("Cond = %#v, want id = 1", deleteStmt.Cond)
+	}
+	value, ok := condition.Right.(*cells.Cell)
+	if !ok || value.I64 != 1 {
+		t.Errorf("condition value = %#v, want 1", condition.Right)
+	}
+}
+
+func TestParseGroupedExpressionIsNotTuple(t *testing.T) {
+	stmt := parseStatement(t, "SELECT (id + 1) FROM users WHERE id = 1")
+
+	if _, ok := stmt.(*StmtSelect).Cols[0].(*ExprBinOp); !ok {
+		t.Fatalf("grouped expression type = %T, want *ExprBinOp", stmt.(*StmtSelect).Cols[0])
+	}
+}
+
+func TestParseTupleExpression(t *testing.T) {
+	stmt := parseStatement(t, "SELECT (id + 1, name) FROM users WHERE id = 1")
+
+	tuple, ok := stmt.(*StmtSelect).Cols[0].(*ExprTuple)
+	if !ok {
+		t.Fatalf("tuple expression type = %T, want *ExprTuple", stmt.(*StmtSelect).Cols[0])
+	}
+	if len(tuple.Kids) != 2 {
+		t.Fatalf("tuple kids = %d, want 2", len(tuple.Kids))
+	}
+	if _, ok := tuple.Kids[0].(*ExprBinOp); !ok {
+		t.Errorf("first tuple kid type = %T, want *ExprBinOp", tuple.Kids[0])
+	}
+	if tuple.Kids[1] != "name" {
+		t.Errorf("second tuple kid = %#v, want name", tuple.Kids[1])
+	}
+}
+
+func TestParseTupleComparison(t *testing.T) {
+	stmt := parseStatement(t, "SELECT id FROM users WHERE (id, tenant) > (1, 'acme')")
+
+	comparison, ok := stmt.(*StmtSelect).Cond.(*ExprBinOp)
+	if !ok {
+		t.Fatalf("condition type = %T, want *ExprBinOp", stmt.(*StmtSelect).Cond)
+	}
+	if comparison.Op != db.OP_GT {
+		t.Fatalf("condition op = %v, want OP_GT", comparison.Op)
+	}
+	left, ok := comparison.Left.(*ExprTuple)
+	if !ok || len(left.Kids) != 2 {
+		t.Fatalf("left tuple = %#v, want two items", comparison.Left)
+	}
+	right, ok := comparison.Right.(*ExprTuple)
+	if !ok || len(right.Kids) != 2 {
+		t.Fatalf("right tuple = %#v, want two items", comparison.Right)
 	}
 }
 
