@@ -3,10 +3,23 @@ package db
 import "kvstore/internal/cells"
 
 const (
-	OP_LE ExprOp = 12 // <=
-	OP_GE ExprOp = 13 // >=
-	OP_LT ExprOp = 14 // <
-	OP_GT ExprOp = 15 // >
+	OP_SUB ExprOp = 1
+	OP_ADD ExprOp = 2
+	OP_DIV ExprOp = 3
+	OP_MUL ExprOp = 4
+
+	OP_LE ExprOp = 12
+	OP_GE ExprOp = 13
+	OP_LT ExprOp = 14
+	OP_GT ExprOp = 15
+
+	OP_OR  ExprOp = 16
+	OP_AND ExprOp = 17
+	OP_NOT ExprOp = 18
+
+	OP_EQ  ExprOp = 19
+	OP_NE  ExprOp = 20
+	OP_NEG ExprOp = 21
 )
 
 type RangeReq struct {
