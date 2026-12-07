@@ -89,3 +89,15 @@ func (ent *Entry) Decode(r io.Reader) error {
 
 	return nil
 }
+
+func (log *Log) Truncate() error {
+	if err := log.fp.Truncate(0); err != nil {
+		return err
+	}
+
+	if _, err := log.fp.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+
+	return log.fp.Sync()
+}

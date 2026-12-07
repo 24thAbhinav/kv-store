@@ -38,7 +38,7 @@ func (iter *RowIterator) Next() (err error) {
 	return err
 }
 
-// Both KVIterator and RangedKVIter expose Key() and Val().
+// Both SortedArrayIter and RangedKVIter expose Key() and Val().
 func decodeKVIter(schema *cells.Schema, iter KVReader, row cells.Row) (bool, error) {
 	if !iter.Valid() {
 		return false, nil

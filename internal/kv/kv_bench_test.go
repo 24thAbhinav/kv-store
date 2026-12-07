@@ -116,7 +116,7 @@ func preloadBenchmarkKVInMemory(b *testing.B, n int) (*KV, [][]byte, [][]byte) {
 	values := generateBenchmarkValues(n, "ascending")
 	store := &KV{}
 	for i := range keys {
-		store.mem.Push(keys[i], values[i])
+		store.mem.Push(keys[i], values[i], false)
 	}
 	return store, keys, values
 }
@@ -128,7 +128,7 @@ func preloadBenchmarkKVWithWAL(b *testing.B, n int) (*KV, [][]byte, [][]byte) {
 	values := generateBenchmarkValues(n, "ascending")
 	store := openBenchmarkKV(b)
 	for i := range keys {
-		store.mem.Push(keys[i], values[i])
+		store.mem.Push(keys[i], values[i], false)
 	}
 	return store, keys, values
 }
@@ -138,7 +138,7 @@ func resetBenchmarkKVWithState(b *testing.B, store *KV, keys, values [][]byte) *
 
 	store = resetBenchmarkKV(b, store)
 	for i := range keys {
-		store.mem.Push(keys[i], values[i])
+		store.mem.Push(keys[i], values[i], false)
 	}
 	return store
 }

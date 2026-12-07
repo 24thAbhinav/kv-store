@@ -8,7 +8,8 @@ parser/executor.
 ## Layout
 
 - `cmd/kvstore` — entry point; runs a quick set/get/del so there's something to run
-- `internal/kv` — the low-level key-value store: `Open`, `Get`, `Set`, `Del`, `Seek`, and range iterators
+- `internal/kv` — the low-level key-value store: WAL replay, MemTable, SSTable reads, compaction, `Get`, `Set`, `Del`, `Seek`, and range iterators
+- `internal/sstables` — sorted SSTable files and the merged MemTable/SSTable iterator
 - `internal/wal` — append-only log entries and their on-disk encoding
 - `internal/cells` — typed cells plus schema-aware row key/value encoding
 - `internal/db` — schema catalog, typed row CRUD, and row range iterators backed by `internal/kv`
@@ -81,11 +82,28 @@ iter, err := database.Range(schema, req)
 
 Use `iter.Valid()`, `iter.Row()`, and `iter.Next()` to consume the results.
 
-## Current limitation
+## Persistence and compaction
 
-Writes are appended to the WAL and kept in the in-memory sorted index. WAL
-replay on process restart is not implemented yet, so reopening the store does
-not rebuild the index from existing log entries.
+Writes are appended to the WAL and applied to the in-memory sorted array
+(MemTable). Reopening the store replays the WAL, including updates and
+tombstones, so the MemTable is rebuilt from `store.wal`.
+
+`Compact()` merges the MemTable with the main SSTable (`store.sst`), writes the
+live records to a temporary SSTable beside the destination, atomically renames
+it into place, and truncates the WAL. Deleted keys are not written to the
+compacted SSTable.
+
+Reads merge the MemTable and SSTable iterators. When both contain a key, the
+MemTable entry takes priority. Tombstones remain visible to the merge layer so
+deleted keys do not reappear from older SSTable data, and are hidden from normal
+iteration.
+
+Current limitations:
+
+- There is one MemTable and one main SSTable; there are no LSM levels yet.
+- The WAL and SSTable filenames are fixed (`store.wal` and `store.sst`).
+- SSTables do not carry checksums.
+- The store does not support concurrent access.
 
 ## Run
 
@@ -108,7 +126,24 @@ go vet ./...
 - [x] **Tables** — datatypes, schemas, update modes, and CRUD
 - [x] **Simple SQL** — tokenizer, parser, ASTs, and statement execution
 - [x] **Range queries** — sortable keys, iterators, inclusive/exclusive bounds, and range scans
-- [ ] **Advanced SQL** — expressions, precedence, filtering, and SQL ranges
-- [ ] **LSM-tree storage** — SSTables, atomic updates, merging, and levels
+- [x] **Advanced SQL** — expressions, precedence, filtering, and SQL ranges
+- [x] **LSM-tree storage** — SSTables, atomic compaction, merged iteration, and WAL recovery
+- [ ] **LSM-tree levels** — multiple SSTables and leveled compaction
 - [ ] **Indexing** — secondary indexes and faster lookups
 - [ ] **Concurrency** — safe concurrent reads and writes
+
+
+## Design notes
+
+In-memory maps are inconvenient for keeping keys in sorted order, which makes
+range queries harder, so the store uses sorted arrays instead.
+
+An array alone is not practical for the full storage engine because inserts and
+deletes are O(N), but it is a good fit for the MemTable. The two practical
+long-term choices are a B+Tree or an LSM-Tree. Both can evolve from simple
+arrays, so the implementation progresses in small steps.
+
+SSTable format:
+
+
+[ n keys | offset1 | offset2 | ... | offsetn | KV1 | KV2 | ... | KVn ]

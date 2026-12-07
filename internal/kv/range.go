@@ -1,9 +1,12 @@
 package kv
 
-import "bytes"
+import (
+	"bytes"
+	"kvstore/internal/sstables"
+)
 
 type RangedKVIter struct {
-	kvIter KVIterator
+	kvIter sstables.SortedKVIter
 	stop   []byte
 	desc   bool
 }
@@ -58,7 +61,7 @@ func (kv *KV) Range(start, stop []byte, desc bool) (*RangedKVIter, error) {
 	}
 
 	return &RangedKVIter{
-		kvIter: *iter,
+		kvIter: iter,
 		stop:   stop,
 		desc:   desc,
 	}, nil
