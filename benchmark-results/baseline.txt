@@ -1,0 +1,11 @@
+goos: darwin
+goarch: arm64
+pkg: kvstore/internal/kv
+cpu: Apple M2
+BenchmarkKVSetNew/1K/ascending-8         	       1	2778811000 ns/op	   0.02 MB/s	  182736 B/op	    1022 allocs/op
+BenchmarkKVSetNew/1K/descending-8        	       1	2776186375 ns/op	   0.02 MB/s	  182736 B/op	    1022 allocs/op
+BenchmarkKVSetNew/1K/random-8            	       1	2912038166 ns/op	   0.02 MB/s	  182736 B/op	    1022 allocs/op
+BenchmarkKVSetNew/10K/ascending-8        	       1	25671977084 ns/op	   0.02 MB/s	 2598992 B/op	   10041 allocs/op
+BenchmarkKVSetNew/10K/descending-8       	       1	24196155583 ns/op	   0.03 MB/s	 2593744 B/op	   10036 allocs/op
+BenchmarkKVSetNew/10K/random-8           	       1	21371263083 ns/op	   0.03 MB/s	 2593744 B/op	   10036 allocs/op
+BenchmarkKVSetNew/100K/ascending-8       	       1	425282867291 ns/op	   0.01 MB/s	32339920 B/op	  100056 allocs/op
