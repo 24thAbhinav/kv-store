@@ -22,6 +22,8 @@ func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 	}
 
 	n := 0
+
+	// counting valid enteries (removing the tombstone ones)
 	for iter.Valid() {
 		if !iter.Deleted() {
 			n++

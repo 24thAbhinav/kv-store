@@ -3,40 +3,78 @@ package kv
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"kvstore/internal/sstables"
 	"kvstore/internal/wal"
 	"os"
 	"path"
-	"path/filepath"
 	"syscall"
 )
 
 var ErrKeyNotFound = errors.New("key not found")
 
-const mainFileName = "store.sst"
+// SSTablees use dyanmic names stored in KV metadata
 
+type KVOptions struct {
+	Dirpath string
+}
 type KV struct {
-	log  wal.Log
-	mem  SortedArray
-	main sstables.SortedFile
+	Options KVOptions
+	meta    sstables.KVMetaStore
+	version uint64
+	log     wal.Log
+	mem     SortedArray
+	main    sstables.SortedFile
 }
 
 func (kv *KV) Open() error {
-
 	kv.mem.Clear()
-	kv.main = sstables.SortedFile{FileName: mainFileName}
-	if err := kv.main.Open(); err != nil && !errors.Is(err, os.ErrNotExist) {
+
+	if err := os.MkdirAll(kv.Options.Dirpath, 0755); err != nil {
 		return err
 	}
-	kv.log = wal.Log{FileName: "store.wal"}
+
+	// Configure metadata paths.
+	kv.meta.Slots[0].FileName = path.Join(kv.Options.Dirpath, "meta0")
+	kv.meta.Slots[1].FileName = path.Join(kv.Options.Dirpath, "meta1")
+
+	// Open metadata.
+	if err := kv.meta.Open(); err != nil {
+		return err
+	}
+
+	// Recover the latest metadata.
+	data := kv.meta.Get()
+	kv.version = data.Version
+
+	// Open the current SSTable, if one exists.
+	if data.SSTable != "" {
+		kv.main = sstables.SortedFile{
+			FileName: path.Join(kv.Options.Dirpath, data.SSTable),
+		}
+
+		if err := kv.main.Open(); err != nil {
+			_ = kv.meta.Close()
+			return err
+		}
+	}
+
+	// Open WAL.
+	kv.log = wal.Log{
+		FileName: path.Join(kv.Options.Dirpath, "kv_log"),
+	}
 
 	if err := kv.log.Open(); err != nil {
 		_ = kv.main.Close()
+		_ = kv.meta.Close()
 		return err
 	}
+
+	// Replay WAL.
 	if err := kv.replayWAL(); err != nil {
 		_ = kv.main.Close()
 		_ = kv.log.Close()
+		_ = kv.meta.Close()
 		return err
 	}
 
@@ -44,7 +82,7 @@ func (kv *KV) Open() error {
 }
 
 func (kv *KV) Close() error {
-	return errors.Join(kv.main.Close(), kv.log.Close())
+	return errors.Join(kv.main.Close(), kv.log.Close(), kv.meta.Close())
 }
 
 func (kv *KV) Get(key []byte) (val []byte, ok bool, err error) {
@@ -135,44 +173,56 @@ func (kv *KV) Del(key []byte) (deleted bool, err error) {
 }
 
 func (kv *KV) Compact() error {
-	// 1. Merge MemTable and SSTable, output to a temporary file.
+	nextVersion := kv.version + 1
+	sstable := fmt.Sprintf("sstable_%d", nextVersion)
 
-	//create a temp path
-	tmp, err := os.CreateTemp(filepath.Dir(kv.main.FileName), "kvstore-compact-*.sst")
-	if err != nil {
+	newFile := sstables.SortedFile{
+		FileName: path.Join(kv.Options.Dirpath, sstable),
+	}
+
+	merged := sstables.MergedSortedKV{&kv.mem, &kv.main}
+
+	//  Create the new SST from MemTable + old SST
+	if err := newFile.CreateFromSorted(merged); err != nil {
+		_ = newFile.Close()
+		_ = os.Remove(newFile.FileName)
 		return err
 	}
 
-	tempPath := tmp.Name()
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	defer os.Remove(tempPath)
+	oldFile := kv.main
 
-	file := sstables.SortedFile{FileName: tempPath}
-	m := sstables.MergedSortedKV{&kv.mem, &kv.main}
-	if err := file.CreateFromSorted(m); err != nil {
-		_ = file.Close()
+	//  Update metadata to point to the new SST
+	if err := kv.meta.Set(sstables.KVMetaData{
+		SSTable: sstable,
+	}); err != nil {
+		_ = newFile.Close()
+		_ = os.Remove(newFile.FileName)
 		return err
 	}
-	// 2. Replace the original SSTable (atomic operation).
-	if err := renameSync(file.FileName, kv.main.FileName); err != nil {
-		_ = file.Close()
-		return err
-	}
-	file.FileName = kv.main.FileName
-	if err := kv.main.Close(); err != nil {
-		_ = file.Close()
-		return err
-	}
-	kv.main = file
-	// 3. Drop the MemTable and the log.
 
+	//  Switch to the new SST
+	kv.main = newFile
+	kv.version = nextVersion
+
+	//  Close the old SST
+	if err := oldFile.Close(); err != nil {
+		return err
+	}
+
+	// clear WAL and MemTable
 	if err := kv.log.Truncate(); err != nil {
 		return err
 	}
 
 	kv.mem.Clear()
+
+	//  Remove old sst
+	if oldFile.FileName != "" {
+		if err := os.Remove(oldFile.FileName); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
