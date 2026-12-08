@@ -135,7 +135,7 @@ func TestSetWritesLogEntry(t *testing.T) {
 		t.Fatalf("Close() returned error: %v", err)
 	}
 
-	entries := readLog(t, "store.wal")
+	entries := readLog(t, "kv_log")
 	if len(entries) != 1 {
 		t.Fatalf("log has %d entries, want 1", len(entries))
 	}
@@ -161,7 +161,7 @@ func TestDelWritesTombstone(t *testing.T) {
 		t.Fatalf("Close() returned error: %v", err)
 	}
 
-	entries := readLog(t, "store.wal")
+	entries := readLog(t, "kv_log")
 	if len(entries) != 2 {
 		t.Fatalf("log has %d entries, want 2", len(entries))
 	}
@@ -192,7 +192,7 @@ func TestDelMissingWritesNothing(t *testing.T) {
 		t.Fatalf("Close() returned error: %v", err)
 	}
 
-	entries := readLog(t, "store.wal")
+	entries := readLog(t, "kv_log")
 	if len(entries) != 0 {
 		t.Errorf("log has %d entries, want 0", len(entries))
 	}

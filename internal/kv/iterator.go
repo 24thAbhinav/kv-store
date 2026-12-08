@@ -17,8 +17,18 @@ type SortedArrayIter struct {
 func (iter *SortedArrayIter) Valid() bool {
 	return 0 <= iter.pos && iter.pos < len(iter.keys)
 }
-func (iter *SortedArrayIter) Key() []byte { return iter.keys[iter.pos] }
-func (iter *SortedArrayIter) Val() []byte { return iter.vals[iter.pos] }
+func (iter *SortedArrayIter) Key() []byte {
+	if !iter.Valid() {
+		return nil
+	}
+	return iter.keys[iter.pos]
+}
+func (iter *SortedArrayIter) Val() []byte {
+	if !iter.Valid() {
+		return nil
+	}
+	return iter.vals[iter.pos]
+}
 
 func (iter *SortedArrayIter) Next() error {
 	if iter.pos < len(iter.keys) {
@@ -34,5 +44,5 @@ func (iter *SortedArrayIter) Prev() error {
 }
 
 func (iter *SortedArrayIter) Deleted() bool {
-	return iter.deleted[iter.pos]
+	return iter.Valid() && iter.deleted[iter.pos]
 }

@@ -14,13 +14,22 @@ type MergedSortedKVIter struct {
 }
 
 func (iter *MergedSortedKVIter) Deleted() bool {
+	if !iter.Valid() {
+		return false
+	}
 	return iter.levels[iter.which].Deleted()
 }
 
 func (iter *MergedSortedKVIter) Val() []byte {
+	if !iter.Valid() {
+		return nil
+	}
 	return iter.levels[iter.which].Val()
 }
 func (iter *MergedSortedKVIter) Key() []byte {
+	if !iter.Valid() {
+		return nil
+	}
 	return iter.levels[iter.which].Key()
 }
 func (iter *MergedSortedKVIter) Valid() bool {

@@ -197,7 +197,7 @@ func TestKVIgnoresTruncatedWALTail(t *testing.T) {
 		t.Fatalf("first Close() returned error: %v", err)
 	}
 
-	fp, err := os.OpenFile("store.wal", os.O_WRONLY|os.O_APPEND, 0)
+	fp, err := os.OpenFile("kv_log", os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		t.Fatalf("OpenFile() returned error: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestKVRejectsCorruptWALDuringRecovery(t *testing.T) {
 		t.Fatalf("first Close() returned error: %v", err)
 	}
 
-	fp, err := os.OpenFile("store.wal", os.O_RDWR, 0)
+	fp, err := os.OpenFile("kv_log", os.O_RDWR, 0)
 	if err != nil {
 		t.Fatalf("OpenFile() returned error: %v", err)
 	}

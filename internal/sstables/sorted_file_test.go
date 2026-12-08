@@ -52,7 +52,7 @@ func TestSortedFileRoundTripAndSeek(t *testing.T) {
 	}
 }
 
-func TestSortedFileOmitsTombstones(t *testing.T) {
+func TestSortedFileKeepsTombstones(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data.sst")
 	var source kv.SortedArray
 	source.Push([]byte("a"), []byte("one"), false)
@@ -69,18 +69,28 @@ func TestSortedFileOmitsTombstones(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Iter() returned error: %v", err)
 	}
-	var keys []string
-	for iter.Valid() {
-		if iter.Deleted() {
-			t.Fatal("SSTable iterator exposed a tombstone")
+
+	want := []struct {
+		key     string
+		deleted bool
+	}{{"a", false}, {"b", true}, {"c", false}}
+
+	for _, entry := range want {
+		if !iter.Valid() {
+			t.Fatalf("iterator became invalid before %q", entry.key)
 		}
-		keys = append(keys, string(iter.Key()))
+		if got := string(iter.Key()); got != entry.key {
+			t.Fatalf("key = %q, want %q", got, entry.key)
+		}
+		if got := iter.Deleted(); got != entry.deleted {
+			t.Fatalf("Deleted(%q) = %t, want %t", entry.key, got, entry.deleted)
+		}
 		if err := iter.Next(); err != nil {
 			t.Fatalf("Next() returned error: %v", err)
 		}
 	}
-	if len(keys) != 2 || keys[0] != "a" || keys[1] != "c" {
-		t.Fatalf("SSTable keys = %v, want [a c]", keys)
+	if iter.Valid() {
+		t.Fatal("iterator remained valid after final record")
 	}
 }
 

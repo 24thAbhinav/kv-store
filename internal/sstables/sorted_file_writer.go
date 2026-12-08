@@ -23,7 +23,7 @@ func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 
 	n := 0
 
-	// counting valid enteries (removing the tombstone ones)
+	// Count all entries; tombstones are stored in the SSTable too.
 	for iter.Valid() {
 		n++
 

@@ -158,6 +158,10 @@ func (kv *KV) Close() error {
 
 	return errors.Join(errs...)
 }
+// Seek returns a merged iterator over the MemTable and all SSTables.
+// The iterator is only valid until the next mutation of kv.main (Compact):
+// compaction closes the SSTable files the iterator points into, and the
+// iterator API has no Close, so callers must not keep it across a Compact.
 func (kv *KV) Seek(key []byte) (sstables.SortedKVIter, error) {
 	levels := sstables.MergedSortedKV{&kv.mem}
 
