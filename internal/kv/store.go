@@ -16,7 +16,9 @@ var ErrKeyNotFound = errors.New("key not found")
 // SSTablees use dyanmic names stored in KV metadata
 
 type KVOptions struct {
-	Dirpath string
+	Dirpath      string
+	LogShreshold int     //max keys in the mem table before flush
+	GrowthFactor float32 //size ratio between adjacent tables
 }
 type KV struct {
 	Options KVOptions
@@ -206,8 +208,109 @@ func (kv *KV) Del(key []byte) (deleted bool, err error) {
 	return existed, nil
 
 }
-
 func (kv *KV) Compact() error {
+	if kv.mem.EstimatedSize() >= kv.Options.LogShreshold {
+		if err := kv.CompactLog(); err != nil {
+			return err
+		}
+	}
+
+	for i := 0; i < len(kv.main)-1; i++ {
+		if kv.shouldMerge(i) {
+			if err := kv.compactSSTable(i); err != nil {
+				return err
+			}
+			i--
+			continue
+		}
+	}
+
+	return nil
+}
+
+func (kv *KV) shouldMerge(level int) bool {
+	currentSize := kv.main[level].EstimatedSize()
+	nextSize := kv.main[level+1].EstimatedSize()
+	return float32(currentSize)*kv.Options.GrowthFactor > float32(nextSize)
+}
+func (kv *KV) compactSSTable(level int) error {
+	nextVersion := kv.version + 1
+	filename := fmt.Sprintf("sstable_%d", nextVersion)
+
+	newFile := sstables.SortedFile{
+		FileName: path.Join(kv.Options.Dirpath, filename),
+	}
+
+	// Merge newer SSTable first, older SSTable second.
+	var merged sstables.SortedKV = sstables.MergedSortedKV{
+		&kv.main[level],
+		&kv.main[level+1],
+	}
+
+	// Remove tombstones when merging into the last level.
+	if len(kv.main) == level+2 {
+		merged = sstables.NoDeletedSortedKV{
+			SortedKV: merged,
+		}
+	}
+
+	// Write merged data into a new SSTable.
+	if err := newFile.CreateFromSorted(merged); err != nil {
+		_ = newFile.Close()
+		_ = os.Remove(newFile.FileName)
+		return err
+	}
+
+	// Prepare updated metadata.
+	names := make([]string, 0, len(kv.main)-1)
+
+	for i, file := range kv.main {
+		if i == level {
+			names = append(names, filename)
+		} else if i != level+1 {
+			names = append(names, path.Base(file.FileName))
+		}
+	}
+
+	// Commit metadata.
+	if err := kv.meta.Set(sstables.KVMetaData{
+		SSTables: names,
+	}); err != nil {
+		_ = newFile.Close()
+		_ = os.Remove(newFile.FileName)
+		return err
+	}
+
+	// Save old files before replacing them.
+	oldFiles := []sstables.SortedFile{
+		kv.main[level],
+		kv.main[level+1],
+	}
+
+	// Replace two SSTables with the merged SSTable.
+	updated := make([]sstables.SortedFile, 0, len(kv.main)-1)
+
+	updated = append(updated, kv.main[:level]...)
+	updated = append(updated, newFile)
+	updated = append(updated, kv.main[level+2:]...)
+
+	kv.main = updated
+	kv.version = nextVersion
+
+	// Close and remove old SSTables.
+	for _, oldFile := range oldFiles {
+		if err := oldFile.Close(); err != nil {
+			return err
+		}
+
+		if err := os.Remove(oldFile.FileName); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+func (kv *KV) CompactLog() error {
 	if len(kv.mem.keys) == 0 {
 		return nil
 	}
