@@ -24,7 +24,7 @@ type KV struct {
 	version uint64
 	log     wal.Log
 	mem     SortedArray
-	main    sstables.SortedFile
+	main    []sstables.SortedFile
 }
 
 func (kv *KV) Open() error {
@@ -47,16 +47,23 @@ func (kv *KV) Open() error {
 	data := kv.meta.Get()
 	kv.version = data.Version
 
+	kv.main = make([]sstables.SortedFile, 0, len(data.SSTables))
+
 	// Open the current SSTable, if one exists.
-	if data.SSTable != "" {
-		kv.main = sstables.SortedFile{
-			FileName: path.Join(kv.Options.Dirpath, data.SSTable),
+	for _, name := range data.SSTables {
+		file := sstables.SortedFile{
+			FileName: path.Join(kv.Options.Dirpath, name),
 		}
 
-		if err := kv.main.Open(); err != nil {
+		if err := file.Open(); err != nil {
+			for i := range kv.main {
+				_ = kv.main[i].Close()
+			}
 			_ = kv.meta.Close()
 			return err
 		}
+
+		kv.main = append(kv.main, file)
 	}
 
 	// Open WAL.
@@ -65,14 +72,20 @@ func (kv *KV) Open() error {
 	}
 
 	if err := kv.log.Open(); err != nil {
-		_ = kv.main.Close()
+		for i := range kv.main {
+			_ = kv.main[i].Close()
+		}
+
 		_ = kv.meta.Close()
 		return err
 	}
 
 	// Replay WAL.
 	if err := kv.replayWAL(); err != nil {
-		_ = kv.main.Close()
+		for i := range kv.main {
+			_ = kv.main[i].Close()
+		}
+
 		_ = kv.log.Close()
 		_ = kv.meta.Close()
 		return err
@@ -82,9 +95,31 @@ func (kv *KV) Open() error {
 }
 
 func (kv *KV) Close() error {
-	return errors.Join(kv.main.Close(), kv.log.Close(), kv.meta.Close())
-}
+	var errs []error
 
+	for i := range kv.main {
+		errs = append(errs, kv.main[i].Close())
+	}
+
+	errs = append(errs, kv.log.Close())
+	errs = append(errs, kv.meta.Close())
+
+	return errors.Join(errs...)
+}
+func (kv *KV) Seek(key []byte) (sstables.SortedKVIter, error) {
+	levels := sstables.MergedSortedKV{&kv.mem}
+
+	for i := range kv.main {
+		levels = append(levels, &kv.main[i])
+	}
+
+	iter, err := levels.Seek(key)
+	if err != nil {
+		return nil, err
+	}
+
+	return sstables.FilterDeleted(iter)
+}
 func (kv *KV) Get(key []byte) (val []byte, ok bool, err error) {
 	iter, err := kv.Seek(key)
 	if err != nil {
@@ -173,6 +208,10 @@ func (kv *KV) Del(key []byte) (deleted bool, err error) {
 }
 
 func (kv *KV) Compact() error {
+	if len(kv.mem.keys) == 0 {
+		return nil
+	}
+
 	nextVersion := kv.version + 1
 	sstable := fmt.Sprintf("sstable_%d", nextVersion)
 
@@ -180,48 +219,39 @@ func (kv *KV) Compact() error {
 		FileName: path.Join(kv.Options.Dirpath, sstable),
 	}
 
-	merged := sstables.MergedSortedKV{&kv.mem, &kv.main}
-
-	//  Create the new SST from MemTable + old SST
-	if err := newFile.CreateFromSorted(merged); err != nil {
+	// 1. Flush MemTable only, including tombstones.
+	if err := newFile.CreateFromSorted(&kv.mem); err != nil {
 		_ = newFile.Close()
 		_ = os.Remove(newFile.FileName)
 		return err
 	}
 
-	oldFile := kv.main
+	// 2. Prepare metadata with newest SSTable first.
+	names := []string{sstable}
 
-	//  Update metadata to point to the new SST
+	for _, file := range kv.main {
+		names = append(names, path.Base(file.FileName))
+	}
+
+	// 3. Commit metadata.
 	if err := kv.meta.Set(sstables.KVMetaData{
-		SSTable: sstable,
+		SSTables: names,
 	}); err != nil {
 		_ = newFile.Close()
 		_ = os.Remove(newFile.FileName)
 		return err
 	}
 
-	//  Switch to the new SST
-	kv.main = newFile
+	// 4. Add new SSTable at index 0.
+	kv.main = append([]sstables.SortedFile{newFile}, kv.main...)
 	kv.version = nextVersion
 
-	//  Close the old SST
-	if err := oldFile.Close(); err != nil {
-		return err
-	}
-
-	// clear WAL and MemTable
+	// 5. Truncate WAL and clear MemTable.
 	if err := kv.log.Truncate(); err != nil {
 		return err
 	}
 
 	kv.mem.Clear()
-
-	//  Remove old sst
-	if oldFile.FileName != "" {
-		if err := os.Remove(oldFile.FileName); err != nil {
-			return err
-		}
-	}
 
 	return nil
 }

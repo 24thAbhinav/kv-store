@@ -12,8 +12,8 @@ import (
 //   8bytes   8bytes
 
 //KV1/KV2 format
-//[ key length | val length | key data | val data ]
-//    4bytes       4bytes
+//[ key length | val length | deleted | key data | val data ]
+//    4bytes       4bytes		1
 
 func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 	iter, err := kv.Iter()
@@ -25,9 +25,8 @@ func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 
 	// counting valid enteries (removing the tombstone ones)
 	for iter.Valid() {
-		if !iter.Deleted() {
-			n++
-		}
+		n++
+
 		if err := iter.Next(); err != nil {
 			return err
 		}
@@ -57,17 +56,11 @@ func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 	}
 
 	for i := 0; iter.Valid(); {
-		if iter.Deleted() {
-			if err := iter.Next(); err != nil {
-				_ = fp.Close()
-				return err
-			}
-			continue
-		}
 
 		key := iter.Key()
 
 		value := iter.Val()
+		deleted := iter.Deleted()
 
 		keyLen := len(key)
 		valueLen := len(value)
@@ -76,9 +69,13 @@ func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 
 		binary.LittleEndian.PutUint32(record[0:4], uint32(keyLen))
 		binary.LittleEndian.PutUint32(record[4:8], uint32(valueLen))
+		if deleted {
+			record[8] = 1
+		}
 
 		copy(record[8:8+keyLen], key)
 		copy(record[8+keyLen:], value)
+
 		var offsetBuf [8]byte
 		binary.LittleEndian.PutUint64(offsetBuf[:], uint64(offset))
 

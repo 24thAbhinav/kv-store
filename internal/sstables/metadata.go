@@ -19,8 +19,8 @@ type KVMetaItem struct {
 }
 
 type KVMetaData struct {
-	Version uint64
-	SSTable string
+	Version  uint64
+	SSTables []string
 }
 
 func (meta *KVMetaStore) Open() error {
