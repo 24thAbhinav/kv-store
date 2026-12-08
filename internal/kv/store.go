@@ -32,6 +32,10 @@ type KV struct {
 func (kv *KV) Open() error {
 	kv.mem.Clear()
 
+	if kv.Options.Dirpath == "" {
+		kv.Options.Dirpath = "."
+	}
+
 	if err := os.MkdirAll(kv.Options.Dirpath, 0755); err != nil {
 		return err
 	}
