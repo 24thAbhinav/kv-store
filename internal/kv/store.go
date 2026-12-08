@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"kvstore/internal/sstables"
 	"kvstore/internal/wal"
+	"math"
 	"os"
 	"path"
 )
@@ -33,6 +34,18 @@ func (kv *KV) Open() error {
 
 	if kv.Options.Dirpath == "" {
 		kv.Options.Dirpath = "."
+	}
+
+	if kv.Options.LogShreshold == 0 {
+		kv.Options.LogShreshold = 1
+	}
+
+	if kv.Options.GrowthFactor == 0 {
+		kv.Options.GrowthFactor = 4
+	}
+
+	if kv.Options.LogShreshold < 0 || kv.Options.GrowthFactor <= 1 {
+		return fmt.Errorf("invalid KVOptions: LogShreshold=%d, GrowthFactor=%v", kv.Options.LogShreshold, kv.Options.GrowthFactor)
 	}
 
 	if err := os.MkdirAll(kv.Options.Dirpath, 0755); err != nil {
@@ -232,9 +245,10 @@ func (kv *KV) Compact() error {
 }
 
 func (kv *KV) shouldMerge(level int) bool {
-	currentSize := kv.main[level].EstimatedSize()
-	nextSize := kv.main[level+1].EstimatedSize()
-	return float32(currentSize)*kv.Options.GrowthFactor > float32(nextSize)
+	capacity := float64(kv.Options.LogShreshold) *
+		math.Pow(float64(kv.Options.GrowthFactor), float64(level))
+
+	return float64(kv.main[level].EstimatedSize()) >= capacity
 }
 func (kv *KV) compactSSTable(level int) error {
 	nextVersion := kv.version + 1
