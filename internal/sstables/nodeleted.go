@@ -56,5 +56,5 @@ func (kv NoDeletedSortedKV) Iter() (SortedKVIter, error) {
 		return nil, err
 	}
 
-	return NoDeletedIter{iter}, nil
+	return FilterDeleted(iter)
 }
