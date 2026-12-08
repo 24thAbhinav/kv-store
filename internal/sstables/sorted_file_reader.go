@@ -31,7 +31,7 @@ func (file *SortedFile) index(pos int) (key []byte, val []byte, deleted bool, er
 	}
 
 	val = make([]byte, valLen)
-	if _, err = file.fp.ReadAt(val, offset+8+int64(keyLen)); err != nil {
+	if _, err = file.fp.ReadAt(val, offset+9+int64(keyLen)); err != nil {
 		return nil, nil, false, err
 	}
 

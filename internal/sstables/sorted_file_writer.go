@@ -65,7 +65,7 @@ func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 		keyLen := len(key)
 		valueLen := len(value)
 
-		record := make([]byte, 8+keyLen+valueLen)
+		record := make([]byte, 9+keyLen+valueLen)
 
 		binary.LittleEndian.PutUint32(record[0:4], uint32(keyLen))
 		binary.LittleEndian.PutUint32(record[4:8], uint32(valueLen))
@@ -73,8 +73,8 @@ func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 			record[8] = 1
 		}
 
-		copy(record[8:8+keyLen], key)
-		copy(record[8+keyLen:], value)
+		copy(record[9:9+keyLen], key)
+		copy(record[9+keyLen:], value)
 
 		var offsetBuf [8]byte
 		binary.LittleEndian.PutUint64(offsetBuf[:], uint64(offset))
