@@ -3,7 +3,9 @@ package kv
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"kvstore/internal/wal"
@@ -268,5 +270,77 @@ func TestKVSeekHidesDeletedKeysAcrossSources(t *testing.T) {
 	}
 	if !iter.Valid() || string(iter.Key()) != "b" {
 		t.Fatalf("Seek(a) = %q, want b", iter.Key())
+	}
+}
+
+func TestKVERecoversVersionFromSSTableFiles(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	first := &KV{}
+	if err := first.Open(); err != nil {
+		t.Fatalf("first Open() returned error: %v", err)
+	}
+	if _, err := first.Set([]byte("a"), []byte("one")); err != nil {
+		t.Fatalf("Set(a) returned error: %v", err)
+	}
+	if err := first.Compact(); err != nil {
+		t.Fatalf("first Compact() returned error: %v", err)
+	}
+	if _, err := first.Set([]byte("b"), []byte("two")); err != nil {
+		t.Fatalf("Set(b) returned error: %v", err)
+	}
+	if err := first.Compact(); err != nil {
+		t.Fatalf("second Compact() returned error: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("first Close() returned error: %v", err)
+	}
+
+	// Snapshot the SSTable files that exist on disk.
+	existing, err := filepath.Glob("sstable_*")
+	if err != nil || len(existing) == 0 {
+		t.Fatalf("Glob(sstable_*) = %v, %v; want at least one SSTable", existing, err)
+	}
+
+	var maxVersion uint64
+	for _, name := range existing {
+		var version uint64
+		if _, err := fmt.Sscanf(name, "sstable_%d", &version); err != nil {
+			t.Fatalf("Sscanf(%q) returned error: %v", name, err)
+		}
+		if version > maxVersion {
+			maxVersion = version
+		}
+	}
+
+	// Simulate lost metadata: both slots removed.
+	for _, name := range []string{"meta0", "meta1"} {
+		if err := os.Remove(name); err != nil {
+			t.Fatalf("Remove(%s) returned error: %v", name, err)
+		}
+	}
+
+	second := &KV{}
+	if err := second.Open(); err != nil {
+		t.Fatalf("second Open() returned error: %v", err)
+	}
+	defer second.Close()
+
+	if second.version < maxVersion {
+		t.Fatalf("version = %d, want >= %d recovered from SSTable files", second.version, maxVersion)
+	}
+
+	if _, err := second.Set([]byte("c"), []byte("three")); err != nil {
+		t.Fatalf("Set(c) returned error: %v", err)
+	}
+	if err := second.Compact(); err != nil {
+		t.Fatalf("third Compact() returned error: %v", err)
+	}
+
+	// The flush must not have reused (truncated) an existing SSTable name.
+	for _, name := range existing {
+		if _, err := os.Stat(name); err != nil {
+			t.Fatalf("Stat(%s) returned error, existing SSTable was lost: %v", name, err)
+		}
 	}
 }

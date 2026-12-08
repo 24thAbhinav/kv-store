@@ -9,6 +9,9 @@ import (
 	"math"
 	"os"
 	"path"
+	"strconv"
+	"strings"
+	"syscall"
 )
 
 var ErrKeyNotFound = errors.New("key not found")
@@ -61,9 +64,40 @@ func (kv *KV) Open() error {
 		return err
 	}
 
+	// Make the metadata files' directory entries durable before any metadata
+	// is committed to them.
+	if err := syncDir(path.Join(kv.Options.Dirpath, "meta0")); err != nil {
+		_ = kv.meta.Close()
+		return err
+	}
+
 	// Recover the latest metadata.
 	data := kv.meta.Get()
 	kv.version = data.Version
+
+	// Never reuse a version that already exists on disk, even if metadata is
+	// stale or was lost: a reused name would truncate a live SSTable.
+	entries, err := os.ReadDir(kv.Options.Dirpath)
+	if err != nil {
+		_ = kv.meta.Close()
+		return err
+	}
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "sstable_") {
+			continue
+		}
+
+		version, err := strconv.ParseUint(strings.TrimPrefix(name, "sstable_"), 10, 64)
+		if err != nil {
+			continue
+		}
+
+		if version > kv.version {
+			kv.version = version
+		}
+	}
 
 	kv.main = make([]sstables.SortedFile, 0, len(data.SSTables))
 
@@ -278,6 +312,14 @@ func (kv *KV) compactSSTable(level int) error {
 		return err
 	}
 
+	// Make the new SSTable's directory entry durable before metadata
+	// references it.
+	if err := syncDir(newFile.FileName); err != nil {
+		_ = newFile.Close()
+		_ = os.Remove(newFile.FileName)
+		return err
+	}
+
 	// Prepare updated metadata.
 	names := make([]string, 0, len(kv.main)-1)
 
@@ -291,6 +333,7 @@ func (kv *KV) compactSSTable(level int) error {
 
 	// Commit metadata.
 	if err := kv.meta.Set(sstables.KVMetaData{
+		Version:  nextVersion,
 		SSTables: names,
 	}); err != nil {
 		_ = newFile.Close()
@@ -325,6 +368,11 @@ func (kv *KV) compactSSTable(level int) error {
 		}
 	}
 
+	// Make the removals durable.
+	if err := syncDir(newFile.FileName); err != nil {
+		return err
+	}
+
 	return nil
 }
 func (kv *KV) CompactLog() error {
@@ -346,6 +394,14 @@ func (kv *KV) CompactLog() error {
 		return err
 	}
 
+	// Make the new SSTable's directory entry durable before metadata
+	// references it.
+	if err := syncDir(newFile.FileName); err != nil {
+		_ = newFile.Close()
+		_ = os.Remove(newFile.FileName)
+		return err
+	}
+
 	// 2. Prepare metadata with newest SSTable first.
 	names := []string{sstable}
 
@@ -355,6 +411,7 @@ func (kv *KV) CompactLog() error {
 
 	// 3. Commit metadata.
 	if err := kv.meta.Set(sstables.KVMetaData{
+		Version:  nextVersion,
 		SSTables: names,
 	}); err != nil {
 		_ = newFile.Close()
@@ -397,4 +454,15 @@ func (kv *KV) replayWAL() error {
 			return err
 		}
 	}
+}
+
+func syncDir(file string) error {
+	flags := os.O_RDONLY | syscall.O_DIRECTORY
+
+	dirfd, err := syscall.Open(path.Dir(file), flags, 0o644)
+	if err != nil {
+		return err
+	}
+	defer syscall.Close(dirfd)
+	return syscall.Fsync(dirfd)
 }

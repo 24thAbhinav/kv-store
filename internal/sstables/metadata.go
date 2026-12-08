@@ -74,8 +74,11 @@ func (meta *KVMetaStore) Set(data KVMetaData) error {
 	// Find the latest version.
 	current := meta.Get()
 
-	// Assign the next monotonically increasing version.
-	data.Version = current.Version + 1
+	// Keep the version monotonic. Callers may pass the version already used
+	// for the SSTable filename so metadata and filenames stay in sync.
+	if data.Version <= current.Version {
+		data.Version = current.Version + 1
+	}
 
 	// Find the slot with the smaller version.
 	idx := 0

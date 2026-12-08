@@ -32,7 +32,9 @@ func (file *SortedFile) CreateFromSorted(kv SortedKV) error {
 		}
 	}
 
-	fp, err := os.Create(file.FileName)
+	// O_EXCL: a name collision must fail instead of truncating an existing
+	// SSTable.
+	fp, err := os.OpenFile(file.FileName, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
