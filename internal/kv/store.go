@@ -158,6 +158,7 @@ func (kv *KV) Close() error {
 
 	return errors.Join(errs...)
 }
+
 // Seek returns a merged iterator over the MemTable and all SSTables.
 // The iterator is only valid until the next mutation of kv.main (Compact):
 // compaction closes the SSTable files the iterator points into, and the
@@ -312,7 +313,10 @@ func (kv *KV) compactSSTable(level int) error {
 	// Write merged data into a new SSTable.
 	if err := newFile.CreateFromSorted(merged); err != nil {
 		_ = newFile.Close()
-		_ = os.Remove(newFile.FileName)
+		// A name collision means the file is not ours
+		if !os.IsExist(err) {
+			_ = os.Remove(newFile.FileName)
+		}
 		return err
 	}
 
@@ -394,7 +398,10 @@ func (kv *KV) CompactLog() error {
 	// 1. Flush MemTable only, including tombstones.
 	if err := newFile.CreateFromSorted(&kv.mem); err != nil {
 		_ = newFile.Close()
-		_ = os.Remove(newFile.FileName)
+		// A name collision means the file is not ours: never remove it.
+		if !os.IsExist(err) {
+			_ = os.Remove(newFile.FileName)
+		}
 		return err
 	}
 
