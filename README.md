@@ -120,6 +120,21 @@ go vet ./...
 ```
 
 
+## Benchmarks
+
+Measured on Apple M2 / macOS / Go 1.27.4; details in `internal/kv/BENCHMARKS.md`
+and `benchmark-results/ops-bench.txt`:
+
+- **Read:** 171.7-796.1 ns (MemTable, 1K-1M records) vs 18440-30746 ns (SSTable, 1K-100K)
+- **Write:** 2.45-2.69 ms per durable insert/update/upsert (WAL fsync dominates)
+- **Scan:** ~550 MB/s (MemTable) vs ~25 MB/s (SSTable)
+
+```bash
+go test -bench=. -benchmem ./...
+go test -bench=BenchmarkRead -benchmem ./...  # or BenchmarkWrite / BenchmarkScan
+```
+
+
 ## Roadmap
 
 - [x] **Log-based KV** — serialization, append-only WAL, and fsync
@@ -128,7 +143,7 @@ go vet ./...
 - [x] **Range queries** — sortable keys, iterators, inclusive/exclusive bounds, and range scans
 - [x] **Advanced SQL** — expressions, precedence, filtering, and SQL ranges
 - [x] **LSM-tree storage** — SSTables, atomic compaction, merged iteration, and WAL recovery
-- [ ] **LSM-tree levels** — multiple SSTables and leveled compaction
+- [x] **LSM-tree levels** — multiple SSTables and leveled compaction
 - [ ] **Indexing** — secondary indexes and faster lookups
 - [ ] **Concurrency** — safe concurrent reads and writes
 
