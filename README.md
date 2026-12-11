@@ -149,7 +149,7 @@ go test -bench=BenchmarkRead -benchmem ./...  # or BenchmarkWrite / BenchmarkSca
 
 
 ## Design notes
-
+  
 In-memory maps are inconvenient for keeping keys in sorted order, which makes
 range queries harder, so the store uses sorted arrays instead.
 

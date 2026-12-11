@@ -28,6 +28,13 @@ func execCond(database *db.DB, schema *cells.Schema, cond interface{}) (*db.RowI
 }
 
 func makeRange(schema *cells.Schema, cond interface{}) (*db.RangeReq, error) {
+	if cond == nil {
+		return &db.RangeReq{
+			StartCmp: db.OP_GE,
+			StopCmp:  db.OP_LE,
+		}, nil
+	}
+
 	if keys, ok := MatchAllEq(cond, nil); ok {
 		if pkey, ok := extractPKey(schema, keys); ok {
 			return &db.RangeReq{

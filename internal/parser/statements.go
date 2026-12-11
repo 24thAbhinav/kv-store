@@ -56,6 +56,11 @@ func (p *Parser) parseSelect(out *StmtSelect) error {
 			return errors.New("expect comma")
 		}
 
+		if p.tryPunctuation("*") {
+			out.Cols = append(out.Cols, "*")
+			continue
+		}
+
 		// 		SELECT a * 4 - b, d + c FROM users;
 
 		// can store expression trees:

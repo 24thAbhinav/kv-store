@@ -1,2 +1,6 @@
 *.wal
+*.sst
+kv_log
+meta0
+meta1
 .DS_Store

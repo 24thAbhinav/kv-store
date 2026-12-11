@@ -25,6 +25,45 @@ func equality(column string, value cells.Cell) interface{} {
 	return &parser.ExprBinOp{Op: db.OP_EQ, Left: column, Right: &value}
 }
 
+func TestExecSelectWithoutWhereScansTable(t *testing.T) {
+	d := newDB(t)
+	createRangeTable(t, d)
+
+	result, err := ExecStmt(d, &parser.StmtSelect{
+		Table: "users",
+		Cols:  []interface{}{"id"},
+	})
+	if err != nil {
+		t.Fatalf("SELECT without WHERE returned error: %v", err)
+	}
+	if got := collectIDs(t, result); !reflect.DeepEqual(got, []int64{1, 2, 3, 4, 5}) {
+		t.Fatalf("ids = %v, want [1 2 3 4 5]", got)
+	}
+}
+
+func TestExecSelectStarExpandsSchemaColumns(t *testing.T) {
+	d := newDB(t)
+	createRangeTable(t, d)
+
+	result, err := ExecStmt(d, &parser.StmtSelect{
+		Table: "users",
+		Cols:  []interface{}{"*"},
+		Cond:  comparison("id", db.OP_EQ, 3),
+	})
+	if err != nil {
+		t.Fatalf("SELECT * returned error: %v", err)
+	}
+	if !reflect.DeepEqual(result.Header, []string{"id", "age", "name"}) {
+		t.Fatalf("Header = %v, want [id age name]", result.Header)
+	}
+	if len(result.Values) != 1 || len(result.Values[0]) != 3 {
+		t.Fatalf("Values = %+v, want one row with three cells", result.Values)
+	}
+	if result.Values[0][0].I64 != 3 || result.Values[0][1].I64 != 30 || string(result.Values[0][2].Str) != "user" {
+		t.Fatalf("row = %+v, want [3 30 user]", result.Values[0])
+	}
+}
+
 func TestExecStmtCRUD(t *testing.T) {
 	d := newDB(t)
 

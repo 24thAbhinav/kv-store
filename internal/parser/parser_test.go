@@ -190,6 +190,24 @@ func TestParseTupleComparison(t *testing.T) {
 	}
 }
 
+func TestParseSelectStar(t *testing.T) {
+	stmt := parseStatement(t, "SELECT * FROM users")
+
+	selectStmt, ok := stmt.(*StmtSelect)
+	if !ok {
+		t.Fatalf("statement type = %T, want *StmtSelect", stmt)
+	}
+	if selectStmt.Table != "users" {
+		t.Errorf("Table = %q, want users", selectStmt.Table)
+	}
+	if len(selectStmt.Cols) != 1 || selectStmt.Cols[0] != "*" {
+		t.Errorf("Cols = %v, want [*]", selectStmt.Cols)
+	}
+	if selectStmt.Cond != nil {
+		t.Errorf("Cond = %#v, want nil", selectStmt.Cond)
+	}
+}
+
 func parseStatement(t *testing.T, input string) interface{} {
 	t.Helper()
 

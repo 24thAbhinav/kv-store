@@ -55,8 +55,13 @@ func ExecStmt(d *db.DB, stmt interface{}) (r SQLResult, err error) {
 		err = execCreateTable(d, ptr)
 
 	case *parser.StmtSelect:
-		r.Header = makeHeaders(ptr.Cols)
-		r.Values, err = execSelect(d, ptr)
+		schema, schemaErr := d.GetSchema(ptr.Table)
+		if schemaErr != nil {
+			err = schemaErr
+			break
+		}
+		r.Header = makeHeaders(&schema, ptr.Cols)
+		r.Values, err = execSelect(d, ptr, &schema)
 
 	case *parser.StmtInsert:
 		r.Updated, err = execInsert(d, ptr)
@@ -74,14 +79,18 @@ func ExecStmt(d *db.DB, stmt interface{}) (r SQLResult, err error) {
 	return
 }
 
-func makeHeaders(cols []interface{}) []string {
-	headers := make([]string, len(cols))
+func makeHeaders(schema *cells.Schema, cols []interface{}) []string {
+	headers := make([]string, 0, len(cols))
 
-	for i, col := range cols {
-		if name, ok := col.(string); ok {
-			headers[i] = name
+	for _, col := range cols {
+		if col == "*" {
+			for _, column := range schema.Cols {
+				headers = append(headers, column.Name)
+			}
+		} else if name, ok := col.(string); ok {
+			headers = append(headers, name)
 		} else {
-			headers[i] = fmt.Sprintf("column%d", i+1)
+			headers = append(headers, fmt.Sprintf("column%d", len(headers)+1))
 		}
 	}
 
@@ -279,23 +288,26 @@ func subsetRow(row cells.Row, indices []int) cells.Row {
 }
 
 // SELECT id, age + 5 FROM users WHERE id = 1;
-func execSelect(d *db.DB, stmt *parser.StmtSelect) ([]cells.Row, error) {
-	schema, err := d.GetSchema(stmt.Table)
+func execSelect(d *db.DB, stmt *parser.StmtSelect, schema *cells.Schema) ([]cells.Row, error) {
+	iter, err := execCond(d, schema, stmt.Cond)
 	if err != nil {
 		return nil, err
 	}
 
-	iter, err := execCond(d, &schema, stmt.Cond)
-	if err != nil {
-		return nil, err
+	colExprs := stmt.Cols
+	if len(colExprs) == 1 && colExprs[0] == "*" {
+		colExprs = make([]interface{}, len(schema.Cols))
+		for i, column := range schema.Cols {
+			colExprs[i] = column.Name
+		}
 	}
 
 	var output []cells.Row
 	for iter.Valid() {
 		row := iter.Row()
-		result := make(cells.Row, len(stmt.Cols))
-		for i, expr := range stmt.Cols {
-			value, evalErr := parser.EvalExpr(&schema, row, expr)
+		result := make(cells.Row, len(colExprs))
+		for i, expr := range colExprs {
+			value, evalErr := parser.EvalExpr(schema, row, expr)
 			if evalErr != nil {
 				return nil, evalErr
 			}
