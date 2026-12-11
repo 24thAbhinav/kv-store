@@ -198,6 +198,12 @@ func (p *Parser) parseAtom() (expr interface{}, err error) {
 }
 
 // Evaluate an expression against a row.
+//
+// INPUT:  schema{Cols: [id, age]}, row [{I64 1}, {I64 30}], expr: ExprBinOp{OP_ADD, "age", {I64 5}}
+// OUTPUT: &cells.Cell{TypeI64, I64: 35}, nil
+//
+// INPUT:  schema{Cols: [id, age]}, row [{I64 1}, {I64 30}], expr: "name"
+// OUTPUT: nil, error `unknown column: name`
 func EvalExpr(
 	schema *cells.Schema,
 	row cells.Row,

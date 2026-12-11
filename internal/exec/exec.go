@@ -49,6 +49,16 @@ type SQLResult struct {
 //	↓
 //
 // execXXX: converts AST data into schema-compatible rows and performs  the actual operation using the KV store
+// INPUT:  &StmtSelect{Table: "t", Cols: ["*"], Cond: nil}
+//
+// OUTPUT: SQLResult{
+//
+//	    Header: ["id", "name"],
+//	    Values: []cells.Row{
+//	        {{TypeI64, I64: 1}, {TypeStr, Str: "alice"}},
+//	        {{TypeI64, I64: 2}, {TypeStr, Str: "bob"}},
+//	    },
+//	}
 func ExecStmt(d *db.DB, stmt interface{}) (r SQLResult, err error) {
 	switch ptr := stmt.(type) {
 	case *parser.StmtCreateTable:
@@ -79,6 +89,11 @@ func ExecStmt(d *db.DB, stmt interface{}) (r SQLResult, err error) {
 	return
 }
 
+// INPUT:  schema{Cols: [id, name]}, cols: ["*"]
+// OUTPUT: ["id", "name"]
+//
+// INPUT:  schema{Cols: [id, age, name]}, cols: ["id", ExprBinOp(age + 5)]
+// OUTPUT: ["id", "column2"]
 func makeHeaders(schema *cells.Schema, cols []interface{}) []string {
 	headers := make([]string, 0, len(cols))
 
@@ -123,6 +138,10 @@ func makeHeaders(schema *cells.Schema, cols []interface{}) []string {
 //     PKey: []int{0},
 // }
 
+// INPUT:  &StmtCreateTable{Table: "t", Cols: [{id, I64}, {name, Str}], Pkey: ["id"]}
+//
+// OUTPUT: nil; schema {Table: "t", Cols: [...], PKey: [0]} stored as JSON
+// under the key "@schema_t"
 func execCreateTable(d *db.DB, stmt *parser.StmtCreateTable) (err error) {
 	pkeyIndex, err := lookupColumns(stmt.Cols, stmt.Pkey)
 	if err != nil {
@@ -159,6 +178,12 @@ func execCreateTable(d *db.DB, stmt *parser.StmtCreateTable) (err error) {
 
 // lookupColumns maps column names to their schema indexes.
 // Example: [id, name] + [name, id] -> [1, 0]
+//
+// INPUT:  columns: [id, name], names: [name, id]
+// OUTPUT: [1, 0], nil
+//
+// INPUT:  columns: [id, name], names: [age]
+// OUTPUT: nil, error `column "age" is not found`
 func lookupColumns(columns []cells.Column, names []string) ([]int, error) {
 	indices := make([]int, len(names))
 	for nameIndex, name := range names {
@@ -177,6 +202,11 @@ func lookupColumns(columns []cells.Column, names []string) ([]int, error) {
 	return indices, nil
 }
 
+// INPUT:  schema{PKey: [0]}, index: 0
+// OUTPUT: true
+//
+// INPUT:  schema{PKey: [0]}, index: 1
+// OUTPUT: false
 func isPrimaryKey(schema *cells.Schema, index int) bool {
 	for _, pkeyIndex := range schema.PKey {
 		if pkeyIndex == index {
@@ -186,6 +216,11 @@ func isPrimaryKey(schema *cells.Schema, index int) bool {
 	return false
 }
 
+// INPUT:  schema{PKey: [0]}, cond: ExprBinOp{OP_EQ, "id", 1}
+// OUTPUT: row [{I64 1}, {zero}] (only primary-key cells are set)
+//
+// INPUT:  schema{PKey: [0]}, cond: ExprBinOp{OP_EQ, "name", "alice"}
+// OUTPUT: nil, error `column "name" is not a primary key`
 func matchPKey(schema *cells.Schema, cond interface{}) (cells.Row, error) {
 	if keys, ok := MatchAllEq(cond, nil); ok {
 		return makePKey(schema, keys)
@@ -194,6 +229,16 @@ func matchPKey(schema *cells.Schema, cond interface{}) (cells.Row, error) {
 	return nil, errors.New("unimplemented WHERE")
 }
 
+// INPUT:  cond: id = 1 AND tenant = "acme"
+//
+// OUTPUT: []NamedCell{
+//
+//	    {Column: "id", Value: {I64 1}},
+//	    {Column: "tenant", Value: {Str "acme"}},
+//	}, true
+//
+// INPUT:  cond: age > 5
+// OUTPUT: nil, false
 func MatchAllEq(cond interface{}, out []parser.NamedCell) ([]parser.NamedCell, bool) {
 	switch expr := cond.(type) {
 
@@ -239,6 +284,12 @@ func MatchAllEq(cond interface{}, out []parser.NamedCell) ([]parser.NamedCell, b
 
 // makePKey builds a row from the primary-key conditions in WHERE.
 // Example: WHERE id = 7 -> row with id set to 7
+//
+// INPUT:  schema{PKey: [0], Cols: [id, name]}, keys: [{Column: "id", Value: {I64 7}}]
+// OUTPUT: row [{I64 7}, {zero}], nil
+//
+// INPUT:  schema{PKey: [0]}, keys: [{Column: "name", Value: {Str "ada"}}]
+// OUTPUT: nil, error `column "name" is not a primary key`
 func makePKey(schema *cells.Schema, keys []parser.NamedCell) (cells.Row, error) {
 	if schema == nil {
 		return nil, errors.New("nil schema")
@@ -279,6 +330,9 @@ func makePKey(schema *cells.Schema, keys []parser.NamedCell) (cells.Row, error) 
 
 // subsetRow returns only the cells at the requested indexes.
 // Example: [id=7, name=Ada] + [1] -> [name=Ada]
+//
+// INPUT:  row [{I64 7}, {Str "Ada"}], indices: [1]
+// OUTPUT: [{Str "Ada"}]
 func subsetRow(row cells.Row, indices []int) cells.Row {
 	subset := make(cells.Row, len(indices))
 	for subsetIndex, rowIndex := range indices {
@@ -288,12 +342,24 @@ func subsetRow(row cells.Row, indices []int) cells.Row {
 }
 
 // SELECT id, age + 5 FROM users WHERE id = 1;
+//
+// INPUT:  StmtSelect{Table: "t", Cols: ["*"], Cond: nil}, schema
+//
+// OUTPUT: []cells.Row{
+//
+//	    {{TypeI64, I64: 1}, {TypeStr, Str: "alice"}},
+//	    {{TypeI64, I64: 2}, {TypeStr, Str: "bob"}},
+//	}
 func execSelect(d *db.DB, stmt *parser.StmtSelect, schema *cells.Schema) ([]cells.Row, error) {
+	// INPUT:  cond: nil (or id = 1)
+	// OUTPUT: *db.RowIterator over every row (or the matching rows)
 	iter, err := execCond(d, schema, stmt.Cond)
 	if err != nil {
 		return nil, err
 	}
 
+	// INPUT:  Cols: ["*"], schema{Cols: [id, name]}
+	// OUTPUT: colExprs: ["id", "name"]
 	colExprs := stmt.Cols
 	if len(colExprs) == 1 && colExprs[0] == "*" {
 		colExprs = make([]interface{}, len(schema.Cols))
@@ -303,10 +369,19 @@ func execSelect(d *db.DB, stmt *parser.StmtSelect, schema *cells.Schema) ([]cell
 	}
 
 	var output []cells.Row
+	// INPUT:  nothing
+	// OUTPUT: one iteration per row; stops when Valid() is false
 	for iter.Valid() {
+		// INPUT:  nothing
+		// OUTPUT: row: [{I64 1}, {Str "alice"}]
 		row := iter.Row()
+
+		// INPUT:  len(colExprs)
+		// OUTPUT: result: [{I64 1}, {Str "alice"}]
 		result := make(cells.Row, len(colExprs))
 		for i, expr := range colExprs {
+			// INPUT:  schema, row: [{I64 1}, {Str "alice"}], expr: "name"
+			// OUTPUT: &cells.Cell{TypeStr, Str: "alice"}
 			value, evalErr := parser.EvalExpr(schema, row, expr)
 			if evalErr != nil {
 				return nil, evalErr
@@ -321,6 +396,8 @@ func execSelect(d *db.DB, stmt *parser.StmtSelect, schema *cells.Schema) ([]cell
 	return output, nil
 }
 
+// INPUT:  &StmtInsert{Table: "t", Value: [{I64 3}, {Str "carol"}]}
+// OUTPUT: 1, nil  (0 when a row with the same primary key already exists)
 func execInsert(d *db.DB, stmt *parser.StmtInsert) (count int, err error) {
 	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
@@ -350,6 +427,9 @@ func execInsert(d *db.DB, stmt *parser.StmtInsert) (count int, err error) {
 // UPDATE users
 // SET age = age + 1, score = age * 2
 // WHERE id = 1;
+//
+// INPUT:  &StmtUpdate{Table: "t", Cond: id = 1, Value: [{Column: "name", Expr: {Str "carol"}}]}
+// OUTPUT: 1, nil  (the number of rows updated)
 func execUpdate(d *db.DB, stmt *parser.StmtUpdate) (count int, err error) {
 	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
@@ -408,6 +488,8 @@ func execUpdate(d *db.DB, stmt *parser.StmtUpdate) (count int, err error) {
 	return count, nil
 }
 
+// INPUT:  &StmtDelete{Table: "t", Cond: id = 2}
+// OUTPUT: 1, nil  (the number of rows deleted)
 func execDelete(d *db.DB, stmt *parser.StmtDelete) (count int, err error) {
 	schema, err := d.GetSchema(stmt.Table)
 	if err != nil {
@@ -435,6 +517,8 @@ func execDelete(d *db.DB, stmt *parser.StmtDelete) (count int, err error) {
 	return count, nil
 }
 
+// INPUT:  row [{I64 1}, {Str "alice"}]
+// OUTPUT: a new [{I64 1}, {Str "alice"}] sharing no backing array with the input
 func cloneRow(row cells.Row) cells.Row {
 	return append(cells.Row(nil), row...)
 }

@@ -19,6 +19,11 @@ type rangeConstraint struct {
 	upper *rangeBound
 }
 
+// INPUT:  schema, cond: nil
+// OUTPUT: *db.RowIterator over every row of the table
+//
+// INPUT:  schema, cond: ExprBinOp{OP_EQ, "id", 1}
+// OUTPUT: *db.RowIterator over the row with id = 1
 func execCond(database *db.DB, schema *cells.Schema, cond interface{}) (*db.RowIterator, error) {
 	req, err := makeRange(schema, cond)
 	if err != nil {
@@ -27,6 +32,14 @@ func execCond(database *db.DB, schema *cells.Schema, cond interface{}) (*db.RowI
 	return database.Range(schema, req)
 }
 
+// INPUT:  schema, cond: nil
+// OUTPUT: &db.RangeReq{StartCmp: OP_GE, StopCmp: OP_LE}   // no bounds: whole table
+//
+// INPUT:  schema, cond: ExprBinOp{OP_EQ, "id", 1}
+// OUTPUT: &db.RangeReq{StartCmp: OP_GE, StopCmp: OP_LE, Start: [1], Stop: [1]}
+//
+// INPUT:  schema, cond: ExprBinOp{OP_AND, id > 1, id < 5}
+// OUTPUT: &db.RangeReq{StartCmp: OP_GT, StopCmp: OP_LT, Start: [1], Stop: [5]}
 func makeRange(schema *cells.Schema, cond interface{}) (*db.RangeReq, error) {
 	if cond == nil {
 		return &db.RangeReq{
@@ -53,6 +66,11 @@ func makeRange(schema *cells.Schema, cond interface{}) (*db.RangeReq, error) {
 	return nil, errors.New("unimplemented WHERE")
 }
 
+// INPUT:  schema{PKey: [0]}, keys: [{Column: "id", Value: {I64 1}}]
+// OUTPUT: [{I64 1}], true
+//
+// INPUT:  schema{PKey: [0]}, keys: [{Column: "name", Value: {Str "alice"}}]
+// OUTPUT: nil, false
 func extractPKey(schema *cells.Schema, keys []parser.NamedCell) ([]cells.Cell, bool) {
 	row, err := makePKey(schema, keys)
 	if err != nil {
@@ -66,6 +84,11 @@ func extractPKey(schema *cells.Schema, keys []parser.NamedCell) ([]cells.Cell, b
 	return pkey, true
 }
 
+// INPUT:  schema{PKey: [0]}, cond: id > 1
+// OUTPUT: &db.RangeReq{StartCmp: OP_GT, StopCmp: OP_LE, Start: [1]}, true
+//
+// INPUT:  schema{PKey: [0]}, cond: name = "alice"
+// OUTPUT: nil, false
 func matchRange(schema *cells.Schema, cond interface{}) (*db.RangeReq, bool) {
 	constraint, ok := rangeConstraintFor(schema, cond)
 	if !ok || (constraint.lower == nil && constraint.upper == nil) {
@@ -87,6 +110,16 @@ func matchRange(schema *cells.Schema, cond interface{}) (*db.RangeReq, bool) {
 	return req, true
 }
 
+// INPUT:  schema{PKey: [0]}, cond: id > 1
+// OUTPUT: rangeConstraint{keys: [0], lower: {op: OP_GT, value: [1]}}, true
+//
+// INPUT:  schema{PKey: [0]}, cond: id > 1 AND id < 5
+// OUTPUT: rangeConstraint{keys: [0], lower: {op: OP_GT, value: [1]},
+//
+//	upper: {op: OP_LT, value: [5]}}, true
+//
+// INPUT:  schema{PKey: [0]}, cond: name = "alice"
+// OUTPUT: rangeConstraint{}, false
 func rangeConstraintFor(schema *cells.Schema, cond interface{}) (rangeConstraint, bool) {
 	binop, ok := cond.(*parser.ExprBinOp)
 	if !ok {
@@ -132,6 +165,11 @@ func rangeConstraintFor(schema *cells.Schema, cond interface{}) (rangeConstraint
 	return constraint, true
 }
 
+// INPUT:  schema{PKey: [0], Cols: [id, name]}, left: "id", right: {I64 1}
+// OUTPUT: [{I64 1}], [0], true
+//
+// INPUT:  schema{PKey: [0]}, left: "name", right: {Str "alice"}   // not the primary key
+// OUTPUT: nil, nil, false
 func rangeKey(schema *cells.Schema, left, right interface{}) ([]cells.Cell, []int, bool) {
 	if tuple, ok := left.(*parser.ExprTuple); ok {
 		values, ok := tupleCells(right)
@@ -162,6 +200,11 @@ func rangeKey(schema *cells.Schema, left, right interface{}) ([]cells.Cell, []in
 	return []cells.Cell{*value}, []int{index}, true
 }
 
+// INPUT:  ExprTuple{Kids: [{I64 1}, {Str "acme"}]}
+// OUTPUT: [{I64 1}, {Str "acme"}], true
+//
+// INPUT:  ExprTuple{Kids: [{I64 1}, "name"}]   // not all constants
+// OUTPUT: nil, false
 func tupleCells(expr interface{}) ([]cells.Cell, bool) {
 	tuple, ok := expr.(*parser.ExprTuple)
 	if !ok {
@@ -178,6 +221,11 @@ func tupleCells(expr interface{}) ([]cells.Cell, bool) {
 	return values, true
 }
 
+// INPUT:  [0, 1], [0, 1]
+// OUTPUT: true
+//
+// INPUT:  [0, 1], [1, 0]
+// OUTPUT: false
 func sameIndexes(left, right []int) bool {
 	if len(left) != len(right) {
 		return false
