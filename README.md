@@ -105,6 +105,12 @@ Current limitations:
 - SSTables do not carry checksums.
 - The store does not support concurrent access.
 
+## Demo
+
+The REPL running a full CRUD session:
+
+![REPL demo](repl-demo.gif)
+
 ## Run
 
 ```bash
@@ -133,6 +139,20 @@ and `benchmark-results/ops-bench.txt`:
 go test -bench=. -benchmem ./...
 go test -bench=BenchmarkRead -benchmem ./...  # or BenchmarkWrite / BenchmarkScan
 ```
+
+
+## Bottlenecks
+
+Known hot spots, measured in `internal/kv/BENCHMARKS.md`:
+
+| Area | Bottleneck | Impact | Fix |
+| --- | --- | --- | --- |
+| WAL writes | `fp.Sync()` on every entry | ~2.5 ms per write (~400 writes/s), regardless of dataset size | Group commit: batch entries and fsync once per batch |
+| SSTable point reads | `SortedFile.Seek` calls `index()` for every binary-search probe; each `index()` does several `ReadAt`s and allocates fresh key and value slices | 18-31 us per read (vs 0.17-0.8 us MemTable), 24-41 allocs/op | Keep a sparse index in memory; add a block cache; reuse buffers |
+| SSTable scans | Two allocations per record through the file iterator | ~25 MB/s (vs ~550 MB/s MemTable), 200K allocs for a 100K-record scan | Reuse decode buffers at the iterator level |
+| MemTable reads | Each `Get` builds a levels slice, merged iterator, sorted-array iterator, and deleted-filter wrapper | 4 allocs (160 B) per lookup | Collapse the iterator chain on the point-lookup path |
+| MemTable writes | Sorted array insert/delete is O(N) | Slows as the MemTable grows | Buffer writes and merge on flush |
+| Concurrency | Single-threaded store | No parallel readers/writers | Add locking or copy-on-write snapshots |
 
 
 ## Roadmap
