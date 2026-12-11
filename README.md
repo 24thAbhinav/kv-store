@@ -5,6 +5,12 @@ engines work, mostly following the Bitcask paper. It has a sorted in-memory
 index, an append-only WAL, typed rows, range scans, and a small SQL
 parser/executor.
 
+## Demo
+
+The REPL running a full CRUD session:
+
+![REPL demo](repl-demo.gif)
+
 ## Layout
 
 - `cmd/kvstore` — entry point; runs a quick set/get/del so there's something to run
@@ -104,12 +110,6 @@ Current limitations:
 - The WAL and SSTable filenames are fixed (`store.wal` and `store.sst`).
 - SSTables do not carry checksums.
 - The store does not support concurrent access.
-
-## Demo
-
-The REPL running a full CRUD session:
-
-![REPL demo](repl-demo.gif)
 
 ## Run
 
