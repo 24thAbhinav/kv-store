@@ -1,0 +1,46 @@
+goos: darwin
+goarch: arm64
+pkg: kvstore/internal/kv
+cpu: Apple M2
+BenchmarkRead/1K/memtable/existing-8         	 5958526	       185.4 ns/op	 258.84 MB/s	     160 B/op	       4 allocs/op
+BenchmarkRead/1K/memtable/missing-8          	12035901	       109.5 ns/op	     160 B/op	       4 allocs/op
+BenchmarkRead/1K/sstable/existing-8          	   62846	     19241 ns/op	   2.49 MB/s	     814 B/op	      27 allocs/op
+BenchmarkRead/1K/sstable/missing-8           	   74282	     15682 ns/op	     720 B/op	      24 allocs/op
+BenchmarkRead/10K/memtable/existing-8        	 4353958	       233.2 ns/op	 205.86 MB/s	     160 B/op	       4 allocs/op
+BenchmarkRead/10K/memtable/missing-8         	 9930972	       115.7 ns/op	     160 B/op	       4 allocs/op
+BenchmarkRead/10K/sstable/existing-8         	   48144	     24871 ns/op	   1.93 MB/s	     977 B/op	      34 allocs/op
+BenchmarkRead/10K/sstable/missing-8          	   52338	     24265 ns/op	     912 B/op	      32 allocs/op
+BenchmarkRead/100K/memtable/existing-8       	 3422781	       342.0 ns/op	 140.34 MB/s	     160 B/op	       4 allocs/op
+BenchmarkRead/100K/memtable/missing-8        	 9082508	       131.6 ns/op	     160 B/op	       4 allocs/op
+BenchmarkRead/100K/sstable/existing-8        	   38248	     31345 ns/op	   1.53 MB/s	    1137 B/op	      41 allocs/op
+BenchmarkRead/100K/sstable/missing-8         	   42379	     27709 ns/op	    1056 B/op	      38 allocs/op
+BenchmarkRead/1M/memtable/existing-8         	 1561984	       758.9 ns/op	  63.25 MB/s	     160 B/op	       4 allocs/op
+BenchmarkRead/1M/memtable/missing-8          	 4105024	       292.6 ns/op	     160 B/op	       4 allocs/op
+BenchmarkWrite/1K/insert-8                   	     270	   4312105 ns/op	   0.01 MB/s	     527 B/op	       5 allocs/op
+BenchmarkWrite/1K/upsert-new-8               	     276	   4248664 ns/op	   0.01 MB/s	     520 B/op	       5 allocs/op
+BenchmarkWrite/1K/update-8                   	     268	   7436190 ns/op	   0.01 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/1K/upsert-existing-8          	     100	  10399547 ns/op	   0.01 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/10K/insert-8                  	     267	   4477626 ns/op	   0.01 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/10K/upsert-new-8              	     242	   5029399 ns/op	   0.01 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/10K/update-8                  	     260	   4690990 ns/op	   0.01 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/10K/upsert-existing-8         	     264	   4508992 ns/op	   0.01 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/100K/insert-8                 	     246	   4411833 ns/op	   0.01 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/100K/upsert-new-8             	     501	   2634601 ns/op	   0.02 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/100K/update-8                 	     576	   2637530 ns/op	   0.02 MB/s	     224 B/op	       5 allocs/op
+BenchmarkWrite/100K/upsert-existing-8        	     630	   2720522 ns/op	   0.02 MB/s	     224 B/op	       5 allocs/op
+BenchmarkScan/1K/memtable/forward-8          	   13807	     84317 ns/op	 569.28 MB/s	      1000 records/op	     208 B/op	       5 allocs/op
+BenchmarkScan/1K/memtable/reverse-8          	   14334	     85125 ns/op	 563.88 MB/s	      1000 records/op	     208 B/op	       5 allocs/op
+BenchmarkScan/1K/sstable/forward-8           	     638	   1856454 ns/op	  25.86 MB/s	      1000 records/op	   48816 B/op	    2027 allocs/op
+BenchmarkScan/1K/sstable/reverse-8           	     646	   1820328 ns/op	  26.37 MB/s	      1000 records/op	   48816 B/op	    2027 allocs/op
+BenchmarkScan/10K/memtable/forward-8         	    1422	    953013 ns/op	 503.67 MB/s	     10000 records/op	     208 B/op	       5 allocs/op
+BenchmarkScan/10K/memtable/reverse-8         	    1339	    939588 ns/op	 510.86 MB/s	     10000 records/op	     208 B/op	       5 allocs/op
+BenchmarkScan/10K/sstable/forward-8          	      60	  19242997 ns/op	  24.94 MB/s	     10000 records/op	  481008 B/op	   20035 allocs/op
+BenchmarkScan/10K/sstable/reverse-8          	      62	  19787764 ns/op	  24.26 MB/s	     10000 records/op	  480960 B/op	   20033 allocs/op
+BenchmarkScan/100K/memtable/forward-8        	     135	   9291998 ns/op	 516.57 MB/s	    100000 records/op	     208 B/op	       5 allocs/op
+BenchmarkScan/100K/memtable/reverse-8        	     136	  11130612 ns/op	 431.24 MB/s	    100000 records/op	     208 B/op	       5 allocs/op
+BenchmarkScan/100K/sstable/forward-8         	       4	 284852583 ns/op	  16.85 MB/s	    100000 records/op	 4801152 B/op	  200041 allocs/op
+BenchmarkScan/100K/sstable/reverse-8         	       6	 216788243 ns/op	  22.14 MB/s	    100000 records/op	 4801189 B/op	  200041 allocs/op
+BenchmarkScan/1M/memtable/forward-8          	      13	  86957433 ns/op	 551.99 MB/s	   1000000 records/op	     208 B/op	       5 allocs/op
+BenchmarkScan/1M/memtable/reverse-8          	      13	  91740875 ns/op	 523.21 MB/s	   1000000 records/op	     208 B/op	       5 allocs/op
+PASS
+ok  	kvstore/internal/kv	66.834s
