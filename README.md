@@ -128,8 +128,8 @@ go vet ./...
 
 ## Benchmarks
 
-Measured on Apple M2 / macOS / Go 1.27.4; details in `internal/kv/BENCHMARKS.md`
-and `benchmark-results/ops-bench.txt`:
+Measured on Apple M2 / macOS / Go 1.27.4; details in `benchmarks/BENCHMARKS.md`
+and `benchmarks/results/ops-bench.txt`:
 
 - **Read:** 171.7-796.1 ns (MemTable, 1K-1M records) vs 18440-30746 ns (SSTable, 1K-100K)
 - **Write:** 2.45-2.69 ms per durable insert/update/upsert (WAL fsync dominates)
@@ -143,7 +143,7 @@ go test -bench=BenchmarkRead -benchmem ./...  # or BenchmarkWrite / BenchmarkSca
 
 ## Bottlenecks
 
-Known hot spots, measured in `internal/kv/BENCHMARKS.md`:
+Known hot spots, measured in `benchmarks/BENCHMARKS.md`:
 
 | Area | Bottleneck | Impact | Fix |
 | --- | --- | --- | --- |

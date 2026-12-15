@@ -137,7 +137,7 @@ scan allocates twice per *record*.
 
 Recorded 2026-12-09 on Apple M2 (arm64), macOS, Go 1.27.4. Numbers are
 machine- and filesystem-specific; rerun locally. Raw output is kept in
-`benchmark-results/ops-bench.txt`.
+`benchmarks/results/ops-bench.txt`.
 
 ```
 goos: darwin
